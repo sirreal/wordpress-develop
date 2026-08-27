@@ -15,6 +15,7 @@
 
 #include <lexbor/dom/interfaces/character_data.h>
 #include <lexbor/dom/interfaces/document_type.h>
+#include <lexbor/dom/interfaces/processing_instruction.h>
 #include <lexbor/html/html.h>
 #include <lexbor/ns/const.h>
 
@@ -838,7 +839,39 @@ render_node(render_ctx_t *ctx, lxb_dom_node_t *node, int indent_level)
 			return;
 		}
 
+		case LXB_DOM_NODE_TYPE_PROCESSING_INSTRUCTION: {
+			lxb_dom_processing_instruction_t *processing_instruction = lxb_dom_interface_processing_instruction(node);
+			size_t target_len = 0;
+			const lxb_char_t *target = lxb_dom_processing_instruction_target(processing_instruction, &target_len);
+
+			/*
+			 * Processing instructions render as "<?", the target, a space, the
+			 * data, and "?>", matching the html5lib tree format in
+			 * tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources/processing-instructions.dat.
+			 */
+			if (
+				!append_tree_line_indent(&ctx->tree, indent_level) ||
+				!buffer_append_cstr(&ctx->tree, "<?") ||
+				!append_escaped_scalar(&ctx->tree, target, target_len, false) ||
+				!buffer_append_char(&ctx->tree, ' ') ||
+				!append_escaped_scalar(&ctx->tree, processing_instruction->char_data.data.data, processing_instruction->char_data.data.length, false) ||
+				!buffer_append_cstr(&ctx->tree, "?>\n")
+			) {
+				ctx->status = ORACLE_ERROR;
+				ctx->failure_class = "oracle-renderer-error";
+				ctx->message = "Could not render processing instruction.";
+			}
+			return;
+		}
+
 		default:
+			/*
+			 * An unrendered node type is a harness gap, not an empty subtree.
+			 * Report it instead of silently dropping it from the tree.
+			 */
+			ctx->status = ORACLE_ERROR;
+			ctx->failure_class = "oracle-renderer-error";
+			ctx->message = "Unhandled Lexbor DOM node type.";
 			return;
 	}
 }

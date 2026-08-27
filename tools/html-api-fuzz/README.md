@@ -471,6 +471,21 @@ artifacts from stress inputs.
   so these report as genuine `tree-mismatch` findings. This is distinct
   from older upstream parser integration-point reparenting bugs.
 
+- **Processing instructions divide the oracles.** The HTML standard's
+  processing instruction states (`<?target data>`) are implemented by
+  `WP_HTML_Processor` (`#processing-instruction` tokens), by the pinned Lexbor
+  build, and by the pinned Chrome build; html5ever 0.39.0 still produces the
+  older bogus comment, so `<?a>` renders as `<!-- ?a -->` under
+  `--dom-oracle html5ever-source` and as `<?a ?>` everywhere else. Chrome
+  150.0.7871.114 differs from the corpus in two further details: it
+  ASCII-lowercases the target (`<?UPPERCASE>` renders `<?uppercase ?>`) and it
+  rejects `_` anywhere in a target, producing a bogus comment instead
+  (`<?user_name>`). `tests/processing-instruction-smoke.php` asserts all three
+  behaviors against
+  `tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources/processing-instructions.dat`,
+  so a pin move fails that test rather than flooding a campaign with tree
+  mismatches.
+
 ## Minimization
 
 `minimize.php` reduces in three phases under a shared attempt budget

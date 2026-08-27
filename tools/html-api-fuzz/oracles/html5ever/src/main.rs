@@ -361,7 +361,18 @@ fn render_node(node: &Handle, indent: usize, state: &mut RenderState) -> Result<
                 render_children(node, indent + 1, state)
             }
         }
-        _ => Ok(()),
+        NodeData::ProcessingInstruction { target, contents } => {
+            // Processing instructions render as "<?", the target, a space, the
+            // data, and "?>", matching the html5lib tree format in
+            // tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources/processing-instructions.dat.
+            push_indent(indent, &mut state.tree);
+            state.tree.push_str("<?");
+            escape_scalar_into(target.as_ref(), &mut state.tree);
+            state.tree.push(' ');
+            escape_scalar_into(contents.as_ref(), &mut state.tree);
+            state.tree.push_str("?>\n");
+            Ok(())
+        }
     }
 }
 

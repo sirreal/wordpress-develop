@@ -164,6 +164,19 @@ class TreeRenderer {
 						++$line_count;
 						break;
 
+					case '#processing-instruction':
+						/*
+						 * Processing instructions render as "<?", the target, a space, the
+						 * data, and "?>". This matches the html5lib tree format that
+						 * tests/phpunit/tests/html-api/wpHtmlProcessorWebPlatformTests.php
+						 * renders and that the pinned Lexbor and Chrome oracles now render.
+						 *
+						 * @see tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources/processing-instructions.dat
+						 */
+						$output .= str_repeat( '  ', $indent_level ) . '<?' . self::escape_tree_scalar( (string) $processor->get_tag() ) . ' ' . self::escape_tree_scalar( $processor->get_modifiable_text() ) . "?>\n";
+						++$line_count;
+						break;
+
 					case '#comment':
 						$output .= str_repeat( '  ', $indent_level ) . '<!-- ' . self::escape_tree_scalar( $processor->get_full_comment_text() ) . " -->\n";
 						++$line_count;

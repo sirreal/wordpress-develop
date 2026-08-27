@@ -793,8 +793,17 @@ function browserRender( args ) {
 					: `${ '  '.repeat( indent ) }"${ escapeScalar( node.nodeValue ) }"\n`;
 			case Node.COMMENT_NODE:
 				return `${ '  '.repeat( indent ) }<!-- ${ escapeScalar( node.nodeValue ) } -->\n`;
-			default:
-				return '';
+			case Node.PROCESSING_INSTRUCTION_NODE:
+				// Processing instructions render as "<?", the target, a space, the
+				// data, and "?>", matching the html5lib tree format in
+				// tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources/processing-instructions.dat.
+				return `${ '  '.repeat( indent ) }<?${ escapeScalar( node.target ) } ${ escapeScalar( node.data ) }?>\n`;
+			default: {
+				// An unrendered node type is a harness gap, not an empty subtree.
+				const error = new Error( `Unhandled DOM node type: ${ node.nodeType }` );
+				error.failureClass = 'oracle-renderer-error';
+				throw error;
+			}
 		}
 	}
 
