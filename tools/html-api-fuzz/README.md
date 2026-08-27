@@ -470,6 +470,12 @@ artifacts from stress inputs.
   so these report as genuine `tree-mismatch` findings. This is distinct
   from older upstream parser integration-point reparenting bugs.
 
+- **A CDATA section does not start a new text node.** The tokenizer's CDATA
+  section state emits character tokens, so `<svg><g>a<![CDATA[b]]>c` holds one
+  DOM text node and one tree line. `WP_HTML_Tag_Processor` reports the runs as
+  `#text`, `#cdata-section`, `#text`, and the renderer merges them.
+  `tests/cdata-text-merge-smoke.php` covers it.
+
 - **Processing instructions divide the oracles.** The HTML standard's
   processing instruction states (`<?target data>`) are implemented by
   `WP_HTML_Processor` (`#processing-instruction` tokens), by the pinned Lexbor

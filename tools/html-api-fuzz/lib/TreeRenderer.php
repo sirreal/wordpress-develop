@@ -76,7 +76,15 @@ class TreeRenderer {
 					continue;
 				}
 
-				if ( $was_text && '#text' !== $token_name ) {
+				/*
+				 * A CDATA section emits character tokens, not a node: the DOM
+				 * holds one text node for `a<![CDATA[b]]>c` and every oracle
+				 * renders one line. WP_HTML_Tag_Processor reports the three
+				 * runs as #text, #cdata-section, and #text, so the pending text
+				 * must survive a #cdata-section token or the tree splits where
+				 * no oracle splits it.
+				 */
+				if ( $was_text && '#text' !== $token_type && '#cdata-section' !== $token_type ) {
 					if ( '' !== $text_node ) {
 						$output .= "{$text_node}\"\n";
 						++$line_count;
