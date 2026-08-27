@@ -357,15 +357,14 @@ Each seed checks, in order, stopping at the first failing class:
    `create_full_parser()->serialize()`; non-body fragment contexts use
    `create_fragment(<context>)->serialize()`.
 
-### Known invariant oracle follow-ups
+### Invariant oracle notes
 
-- The simple `set_attribute()` mutation oracle needs to handle inputs that
-  begin with `</br>` using the same tag-selection semantics as the mutator.
-  `next_tag()` skips the raw closing token and mutates the following tag,
-  while a verifier that scans with `next_token()` can see the spec-special
-  `BR` element synthesized from `</br>` first and incorrectly report
-  `mutation-attribute-missing`. Fix the verifier by selecting the first
-  mutable tag through `next_tag()` too.
+- The simple `set_attribute()` mutation oracle selects the verified tag with
+  `next_tag()`, the same call the mutator uses. It must: `next_tag()` skips a
+  `</br>` in the source while `next_token()` reports the BR synthesized from
+  it as a start tag, so a verifier scanning with `next_token()` checked the
+  wrong tag and reported `mutation-attribute-missing` for every input that
+  begins with `</br>`. `tests/mutation-verifier-smoke.php` covers it.
 
 ## Generator Profiles
 

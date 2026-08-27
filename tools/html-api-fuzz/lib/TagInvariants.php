@@ -395,7 +395,6 @@ class TagInvariants {
 		$updated = $processor->get_updated_html();
 		$scan    = new \WP_HTML_Tag_Processor( $updated );
 		$tokens  = 0;
-		$checked_first_tag = false;
 		while ( $scan->next_token() ) {
 			++$tokens;
 			if ( $tokens > $max_tokens ) {
@@ -407,27 +406,38 @@ class TagInvariants {
 					),
 				);
 			}
-
-			if ( ! $checked_first_tag && '#tag' === $scan->get_token_type() && ! $scan->is_tag_closer() ) {
-				$checked_first_tag = true;
-				if ( '1' !== $scan->get_attribute( 'data-fuzz' ) ) {
-					return array(
-						'ok'      => false,
-						'failure' => array(
-							'name'    => 'mutation-attribute-missing',
-							'message' => 'set_attribute() reported success, but the updated first tag does not contain data-fuzz="1".',
-						),
-					);
-				}
-			}
 		}
 
-		if ( ! $checked_first_tag ) {
+		/*
+		 * Select the verified tag the way the mutator selected it, with
+		 * next_tag().
+		 *
+		 * A `</br>` in the source becomes a BR token that next_token() reports
+		 * as a start tag (WP_HTML_Tag_Processor::is_tag_closer(), "Reports all
+		 * BR tags as opening tags") and that next_tag() skips. Scanning with
+		 * next_token() therefore treated that synthesized BR as the first tag
+		 * and reported mutation-attribute-missing for every input beginning
+		 * with `</br>`, while set_attribute() had correctly written the
+		 * attribute onto the tag that follows it. The two selections must
+		 * agree, and next_tag() is the one the mutator used.
+		 */
+		$verifier = new \WP_HTML_Tag_Processor( $updated );
+		if ( ! $verifier->next_tag() ) {
 			return array(
 				'ok'      => false,
 				'failure' => array(
 					'name'    => 'mutation-removed-first-tag',
 					'message' => 'A simple set_attribute() mutation removed the first tag from the updated HTML.',
+				),
+			);
+		}
+
+		if ( '1' !== $verifier->get_attribute( 'data-fuzz' ) ) {
+			return array(
+				'ok'      => false,
+				'failure' => array(
+					'name'    => 'mutation-attribute-missing',
+					'message' => 'set_attribute() reported success, but the updated first tag does not contain data-fuzz="1".',
 				),
 			);
 		}
