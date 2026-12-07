@@ -118,10 +118,17 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @coversNothing
+	 * No public method returns a value's source text: get_value() writes the
+	 * value from its tokens, so the comment and the whitespace run in the
+	 * value are not in its output.
+	 *
+	 * @covers ::get_value
 	 */
 	public function test_raw_value_getter_is_not_public_api() {
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_value' ) );
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color: RED /* c */  blue' );
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertSame( 'RED blue', $processor->get_value() );
+
 		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_raw_value' ) );
 		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_value_source' ) );
 	}
@@ -533,6 +540,94 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 			),
 			$read
 		);
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::get_value
+	 */
+	public function test_get_value_returns_null_when_not_on_a_declaration() {
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; width: 1px; top: 0' );
+
+		$this->assertNull( $processor->get_value(), 'Expected null before the first declaration.' );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertTrue( $processor->remove_declaration() );
+		$this->assertNull( $processor->get_value(), 'Expected null after removing the declaration.' );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertFalse( $processor->next_declaration() );
+		$this->assertNull( $processor->get_value(), 'Expected null after the last declaration.' );
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::get_value
+	 *
+	 * @dataProvider data_values
+	 *
+	 * @param string $style    Style text.
+	 * @param string $expected Expected value of the first declaration.
+	 */
+	public function test_get_value_writes_the_value_from_its_tokens( string $style, string $expected ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertSame( $expected, $processor->get_value() );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string,string}>
+	 */
+	public static function data_values(): array {
+		return array(
+			'single ident'                     => array( 'color: red', 'red' ),
+			'important excluded'               => array( 'color : red ! important ;', 'red' ),
+			'important after a comment'        => array( 'color: red /* x */ !important', 'red' ),
+			'only important'                   => array( 'color: !important', '' ),
+			'empty value'                      => array( 'color:;', '' ),
+			'leading and trailing trivia'      => array( "color: /* a */ \t red /* b */ ;", 'red' ),
+			'comments and whitespace runs'     => array( "margin: 1px /* a */ \t 2px", '1px 2px' ),
+			'comment between tokens'           => array( 'margin: 1px/**/2px', '1px/**/2px' ),
+			'escaped ident'                    => array( 'color: r\\65 d', 'red' ),
+			'string'                           => array( "font-family: 'a\"b'", '"a\\22 b"' ),
+			'value ending in an escaped space' => array( '--x: a\\ ', 'a\\20 ' ),
+			'block open at the end'            => array( 'width: calc(1px + (2px', 'calc(1px + (2px))' ),
+			'url open at the end'              => array( 'background: url(a.png', 'url(a.png)' ),
+			'semicolon inside an open block'   => array( 'width: calc(1px; color: red', 'calc(1px; color: red)' ),
+			'custom property block'            => array( '--x: { a ; b } c', '{ a ; b } c' ),
+		);
+	}
+
+	/**
+	 * The value part of serialize_declaration() is get_value(): the output is
+	 * the escaped name, `: `, the value, ` !important` when the declaration
+	 * is important, and `;`.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::get_value
+	 * @covers ::serialize_declaration
+	 *
+	 * @dataProvider data_serialized_declarations
+	 *
+	 * @param string $style Style text.
+	 */
+	public function test_get_value_is_the_value_serialize_declaration_writes( string $style ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+		$this->assertTrue( $processor->next_declaration() );
+
+		do {
+			$this->assertSame(
+				WP_CSS_Token_Serializer::escape_ident( $processor->get_property_name() ) . ': ' . $processor->get_value() . ( $processor->is_important() ? ' !important' : '' ) . ';',
+				$processor->serialize_declaration()
+			);
+		} while ( $processor->next_declaration() );
 	}
 
 	/**

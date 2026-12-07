@@ -65,6 +65,7 @@ public function next_declaration( ?string $property_name = null ): bool;
 public function get_property_name(): ?string;
 public function is_important(): ?bool;
 public function get_value_tokens(): ?Generator;
+public function get_value(): ?string;
 public function serialize_declaration(): ?string;
 public function set_value( string $value, ?bool $important = null ): bool;
 public function set_important( bool $important ): bool;
@@ -74,7 +75,8 @@ public function get_updated_style(): string;
 ```
 
 The processor exposes a declaration value as tokens, through
-`get_value_tokens()`, and not as a string: there is no `get_value()` or
+`get_value_tokens()`, and as the text `serialize_declaration()` writes for it,
+through `get_value()`. No method returns the value's source text: there is no
 `get_raw_value()`. Consumers that check or re-serialize values need tokens; a
 string would be re-tokenized by every consumer.
 
@@ -86,7 +88,8 @@ construct a new processor from the updated style text.
 `next_declaration()` advances a forward-only cursor over CSS declarations.
 
 All current-declaration getters return `null` when the cursor is not positioned
-on a valid declaration. This includes `is_important()` and `get_value_tokens()`.
+on a valid declaration. This includes `is_important()`, `get_value_tokens()` and
+`get_value()`.
 
 After `remove_declaration()` succeeds, the cursor becomes invalid until
 `next_declaration()` advances it. A second removal on the same invalid cursor
@@ -172,6 +175,10 @@ escaped as an identifier. The value is written from its tokens with
 becomes one space, and blocks left open at the end of the style are closed. The
 result is `name: value;` or `name: value !important;`, and CSS reads it as the same
 declaration.
+
+`get_value()` returns the `value` part of that text, or `null` when the cursor is
+not on a declaration. The `!important` priority is not part of it, and it is an
+empty string when the declaration has no value tokens.
 
 This is the public way to write CSS from a parsed declaration. Token lists are
 not a public unit for writing CSS: `WP_CSS_Token_Serializer` is internal.

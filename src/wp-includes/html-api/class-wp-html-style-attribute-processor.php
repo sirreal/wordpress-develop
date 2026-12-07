@@ -342,6 +342,43 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
+	 * Gets the current declaration's value as serialize_declaration() writes it.
+	 *
+	 * The value is written from the tokens get_value_tokens() yields:
+	 * comments are dropped, each whitespace run becomes one space, and blocks
+	 * left open at the end of the style are closed. The `!important`
+	 * priority is not part of the value; is_important() reports it. The
+	 * value is an empty string when the declaration has no value tokens, as
+	 * in `color:;`.
+	 *
+	 * Example:
+	 *
+	 * ```php interactive
+	 * $styles = new WP_HTML_Style_Attribute_Processor( 'margin: 1px  2px !important; width: calc(1px + (2px' );
+	 * while ( $styles->next_declaration() ) {
+	 *     echo $styles->get_value() . "\n";
+	 * }
+	 * // Outputs:
+	 * // 1px 2px
+	 * // calc(1px + (2px))
+	 * ```
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_CSS_Token_Serializer::serialize()
+	 *
+	 * @return string|null Value text, or null when not on a declaration.
+	 */
+	public function get_value(): ?string {
+		$tokens = $this->get_value_tokens();
+		if ( null === $tokens ) {
+			return null;
+		}
+
+		return WP_CSS_Token_Serializer::serialize( $tokens );
+	}
+
+	/**
 	 * Serializes the current declaration.
 	 *
 	 * The property name is escaped as an identifier, and the value is written
