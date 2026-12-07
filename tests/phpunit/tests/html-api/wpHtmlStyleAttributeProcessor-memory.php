@@ -21,8 +21,9 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor_Memory extends WP_UnitTestCase
 	 * Most bytes of peak memory allowed per byte of style text.
 	 *
 	 * The style string itself is not counted. The budget applies to walking
-	 * every declaration and to one set_value() call followed by
-	 * get_updated_style().
+	 * every declaration, to one set_value() call followed by
+	 * get_updated_style(), and to reading one value with get_value_tokens()
+	 * or get_value().
 	 *
 	 * @var int
 	 */
@@ -101,6 +102,56 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor_Memory extends WP_UnitTestCase
 
 		$this->assertTrue( $was_set, 'Failed to set the value.' );
 		$this->assertSame( $expected, $updated, 'Produced the wrong updated style.' );
+		$this->assert_within_memory_budget( $peak, strlen( $style ) );
+	}
+
+	/**
+	 * A style of 300 KB is one declaration, `color: ` followed by 150,000
+	 * `a `. Reading every token of its value stays within the memory budget
+	 * and yields each token.
+	 *
+	 * @covers ::get_value_tokens
+	 */
+	public function test_reading_the_value_tokens_of_a_large_value_stays_within_the_memory_budget() {
+		$style = 'color: ' . str_repeat( 'a ', 150000 );
+		$count = 0;
+
+		$peak = self::get_peak_memory(
+			static function () use ( $style, &$count ) {
+				$processor = new WP_HTML_Style_Attribute_Processor( $style );
+				$processor->next_declaration();
+				foreach ( $processor->get_value_tokens() as $token ) {
+					++$count;
+				}
+			}
+		);
+
+		// 150,000 idents and the 149,999 whitespace tokens between them.
+		$this->assertSame( 299999, $count, 'Read the wrong number of value tokens.' );
+		$this->assert_within_memory_budget( $peak, strlen( $style ) );
+	}
+
+	/**
+	 * A style of 300 KB is one declaration, `color: ` followed by 150,000
+	 * `a `. Reading its value with get_value() stays within the memory budget
+	 * and returns the value without the trailing space.
+	 *
+	 * @covers ::get_value
+	 */
+	public function test_get_value_of_a_large_value_stays_within_the_memory_budget() {
+		$value = str_repeat( 'a ', 150000 );
+		$style = 'color: ' . $value;
+		$read  = null;
+
+		$peak = self::get_peak_memory(
+			static function () use ( $style, &$read ) {
+				$processor = new WP_HTML_Style_Attribute_Processor( $style );
+				$processor->next_declaration();
+				$read = $processor->get_value();
+			}
+		);
+
+		$this->assertSame( rtrim( $value ), $read, 'Read the wrong value.' );
 		$this->assert_within_memory_budget( $peak, strlen( $style ) );
 	}
 
