@@ -64,9 +64,10 @@ parses as CSS or is not there.
 ## Value Access
 
 The filter reads each value through
-`WP_HTML_Style_Attribute_Processor::get_value_tokens()`, the `WP_CSS_Token`
-objects covering the value, and runs the checks on their decoded values. It
-writes each accepted declaration with
+`WP_HTML_Style_Attribute_Processor::get_value_tokens()`, a generator of the
+`WP_CSS_Token` objects covering the value. It reads the generator once,
+forward, and runs the checks on the decoded values, so its peak memory does
+not grow with the length of a value. It writes each accepted declaration with
 `WP_HTML_Style_Attribute_Processor::serialize_declaration()` and has no
 serializer of its own.
 

@@ -4610,7 +4610,6 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 
 	while ( $processor->next_declaration() ) {
 		$name      = $processor->get_property_name();
-		$tokens    = iterator_to_array( $processor->get_value_tokens() );
 		$is_custom = str_starts_with( $name, '--' );
 
 		if ( $is_custom ) {
@@ -4621,7 +4620,7 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 			continue;
 		}
 
-		if ( ! _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is_custom ) ) {
+		if ( ! _safecss_filter_attr_value_is_allowed( $processor->get_value_tokens(), $allowed_protocols, $is_custom ) ) {
 			continue;
 		}
 
@@ -4636,14 +4635,17 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 /**
  * Checks a declaration value's tokens against the function, URL, structure and delimiter policy.
  *
+ * Reads the tokens once, forward, and stops at the first token that
+ * fails a check.
+ *
  * @since 7.3.0
  * @access private
  * @ignore
  * @internal
  *
- * @param WP_CSS_Token[] $tokens            Value tokens from WP_HTML_Style_Attribute_Processor::get_value_tokens().
- * @param string[]       $allowed_protocols Allowed URL protocols.
- * @param bool           $is_custom         Whether the declaration is a custom property.
+ * @param Iterator<int, WP_CSS_Token> $tokens            Value tokens from WP_HTML_Style_Attribute_Processor::get_value_tokens(), not yet read.
+ * @param string[]                    $allowed_protocols Allowed URL protocols.
+ * @param bool                        $is_custom         Whether the declaration is a custom property.
  * @return bool Whether the value is allowed.
  */
 function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is_custom ) {
@@ -4743,10 +4745,9 @@ function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is
 		'linear',
 	);
 
-	$count = count( $tokens );
 	$depth = 0;
-	for ( $i = 0; $i < $count; $i++ ) {
-		$token = $tokens[ $i ];
+	for ( ; $tokens->valid(); $tokens->next() ) {
+		$token = $tokens->current();
 		$type  = $token->get_type();
 
 		switch ( $type ) {
@@ -4800,27 +4801,26 @@ function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is
 
 		if ( 'url' === $function_name ) {
 			// `url("...")` tokenizes as a function with one string argument, closed by `)` or the end of the input. Anything else inside is invalid CSS.
-			$j = $i + 1;
-			while ( $j < $count && _safecss_filter_attr_is_trivia( $tokens[ $j ] ) ) {
-				++$j;
+			$tokens->next();
+			while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
+				$tokens->next();
 			}
-			if ( $j >= $count || WP_CSS_Token_Processor::TOKEN_STRING !== $tokens[ $j ]->get_type() ) {
+			if ( ! $tokens->valid() || WP_CSS_Token_Processor::TOKEN_STRING !== $tokens->current()->get_type() ) {
 				return false;
 			}
-			$string = $tokens[ $j ];
-			++$j;
-			while ( $j < $count && _safecss_filter_attr_is_trivia( $tokens[ $j ] ) ) {
-				++$j;
+			$string = $tokens->current();
+			$tokens->next();
+			while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
+				$tokens->next();
 			}
-			if ( $j < $count && WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN !== $tokens[ $j ]->get_type() ) {
+			if ( $tokens->valid() && WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN !== $tokens->current()->get_type() ) {
 				return false;
 			}
 			if ( ! _safecss_filter_attr_url_is_allowed( $string->get_value(), $allowed_protocols ) ) {
 				return false;
 			}
-			// The `)` is consumed with the argument.
+			// The loop's next() consumes the `)`.
 			--$depth;
-			$i = $j;
 			continue;
 		}
 
@@ -4861,7 +4861,7 @@ function _safecss_filter_attr_url_is_allowed( $url, $allowed_protocols ) {
  * @ignore
  * @internal
  *
- * @param WP_CSS_Token $token Token from WP_HTML_Style_Attribute_Processor::get_value_tokens().
+ * @param WP_CSS_Token $token Value token yielded by WP_HTML_Style_Attribute_Processor::get_value_tokens().
  * @return bool Whether the token is whitespace or a comment.
  */
 function _safecss_filter_attr_is_trivia( $token ) {
