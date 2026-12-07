@@ -51,7 +51,7 @@
  * Basic iteration:
  *
  * ```php interactive
- * $processor = new WP_CSS_Token_Processor( 'width: 10px;' );
+ * $processor = WP_CSS_Token_Processor::create( 'width: 10px;' );
  * while ( $processor->next_token() ) {
  *     echo $processor->get_token_type() . "\n";
  * }
@@ -67,7 +67,7 @@
  *
  * ```php interactive
  * $css       = "color: red;\ncolor: \"re\nd\";";
- * $processor = new WP_CSS_Token_Processor( $css );
+ * $processor = WP_CSS_Token_Processor::create( $css );
  * while ( $processor->next_token() ) {
  *     if ( WP_CSS_Token_Processor::TOKEN_BAD_STRING === $processor->get_token_type() ) {
  *         echo "Bad string at byte {$processor->get_token_start()}, {$processor->get_token_length()} bytes long.\n";
@@ -834,7 +834,7 @@ class WP_CSS_Token_Processor {
 	 * Example:
 	 *
 	 * ```php interactive
-	 * $processor = new WP_CSS_Token_Processor( 'a "b"' );
+	 * $processor = WP_CSS_Token_Processor::create( 'a "b"' );
 	 * $tokens    = array();
 	 * while ( $processor->next_token() ) {
 	 *     $tokens[] = $processor->get_token();
