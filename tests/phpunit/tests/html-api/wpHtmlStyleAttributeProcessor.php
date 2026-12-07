@@ -1054,7 +1054,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @param string $style    Style text.
 	 * @param string $expected Updated style text.
 	 */
-	public function test_append_declaration_before_trailing_whitespace( string $style, string $expected ) {
+	public function test_append_declaration_before_trailing_whitespace( string $style, string $expected ): void {
 		$processor = new WP_HTML_Style_Attribute_Processor( $style );
 
 		$this->assertTrue( $processor->append_declaration( 'padding', '10px' ) );
