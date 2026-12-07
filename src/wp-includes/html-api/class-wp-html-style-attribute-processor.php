@@ -292,43 +292,53 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
-	 * Gets the current declaration's value as a list of CSS tokens.
+	 * Gets the current declaration's value as CSS tokens, one at a time.
 	 *
-	 * The list covers the declaration value only. Leading and trailing
+	 * The generator yields the declaration value only. Leading and trailing
 	 * whitespace and comments and the `!important` priority are excluded;
-	 * whitespace and comments between value tokens are included. The list is
-	 * empty when the declaration has no value tokens, as in `color:;`.
+	 * whitespace and comments between value tokens are included. It yields
+	 * nothing when the declaration has no value tokens, as in `color:;`.
 	 *
 	 *     color:  red  blue !important;
 	 *             ╰───┬───╯
 	 *     The value tokens are `red`, a whitespace token and `blue`.
 	 *
-	 * Token offsets index the current style text, which
-	 * {@see WP_HTML_Style_Attribute_Processor::get_updated_style()} returns.
-	 * Before any mutation that is the text passed to the constructor.
+	 * The generator reads the style text and the value's byte range as they
+	 * are when this method is called, and token offsets index that text: the
+	 * text {@see WP_HTML_Style_Attribute_Processor::get_updated_style()}
+	 * returns at the call. A change made after the call does not change the
+	 * tokens the generator yields. To read the value after a change, call
+	 * this method again.
+	 *
+	 * Each token is created when the generator reaches it, so reading a value
+	 * one token at a time keeps one token in memory. To read the tokens more
+	 * than once, collect them with `iterator_to_array()`.
+	 *
+	 * Example:
+	 *
+	 * ```php interactive
+	 * $styles = new WP_HTML_Style_Attribute_Processor( 'margin: 1px  2px !important' );
+	 * $styles->next_declaration();
+	 * foreach ( $styles->get_value_tokens() as $token ) {
+	 *     echo $token->get_type() . ' at byte ' . $token->get_start() . "\n";
+	 * }
+	 * // Outputs:
+	 * // dimension-token at byte 8
+	 * // whitespace-token at byte 11
+	 * // dimension-token at byte 13
+	 * ```
 	 *
 	 * @since 7.3.0
 	 *
-	 * @return WP_CSS_Token[]|null Value tokens, or null when not on a declaration.
+	 * @return Generator<int, WP_CSS_Token, mixed, void>|null Value tokens, or null when not on a declaration.
 	 */
-	public function get_value_tokens(): ?array {
+	public function get_value_tokens(): ?Generator {
 		$declaration = $this->get_current_declaration();
 		if ( null === $declaration ) {
 			return null;
 		}
 
-		$tokens = array();
-		$length = $declaration['value_end'] - $declaration['value_start'];
-		if ( 0 === $length ) {
-			return $tokens;
-		}
-
-		$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $declaration['value_start'], $length );
-		while ( $processor->next_token() ) {
-			$tokens[] = $processor->get_token();
-		}
-
-		return $tokens;
+		return self::generate_tokens( $this->style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] );
 	}
 
 	/**
@@ -990,6 +1000,32 @@ class WP_HTML_Style_Attribute_Processor {
 		}
 
 		return $this->get_declaration( $this->current_declaration );
+	}
+
+	/**
+	 * Yields the tokens of a byte range of a CSS text.
+	 *
+	 * The text is a parameter, so the generator keeps reading the text it was
+	 * given after the processor's style changes.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param string $css    CSS text.
+	 * @param int    $start  Byte offset of the first token.
+	 * @param int    $length Byte length of the range.
+	 * @return Generator<int, WP_CSS_Token, mixed, void> Tokens of the range.
+	 */
+	private static function generate_tokens( string $css, int $start, int $length ): Generator {
+		if ( 0 === $length ) {
+			return;
+		}
+
+		$processor = WP_CSS_Token_Processor::create( $css )->create_range_processor( $start, $length );
+		while ( $processor->next_token() ) {
+			yield $processor->get_token();
+		}
 	}
 
 	/**
