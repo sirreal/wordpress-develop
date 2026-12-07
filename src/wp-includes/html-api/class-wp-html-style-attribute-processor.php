@@ -135,25 +135,41 @@ class WP_HTML_Style_Attribute_Processor {
 	private $style;
 
 	/**
-	 * Parsed declarations.
+	 * Parsed declarations, 32 bytes each.
 	 *
-	 * Each declaration records byte offsets into the style text. The offsets
-	 * of the second declaration in this style are:
+	 * A declaration is eight byte offsets into the style text, packed as
+	 * unsigned 32-bit little-endian integers in this order: name start, name
+	 * end, start, after, value start, value end, `!important` start and
+	 * `!important` end. The offsets of the second declaration in this style
+	 * are:
 	 *
 	 *     color: red;  width: 1px !important;  top: 0
+	 *                  ╰───╯                      name start to name end
 	 *                  ╰────────────────────╯     start to after
-	 *                         ╰─╯                 value_start to value_end
-	 *                             ╰────────╯      important_start to important_end
+	 *                         ╰─╯                 value start to value end
+	 *                             ╰────────╯      !important start to end
 	 *
-	 * The `important_*` offsets are null when the declaration has no
-	 * `!important` priority.
+	 * Both `!important` offsets are 0 when the declaration has no priority.
+	 * The offsets fit in 32 bits because a style is shorter than 4 GiB.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @var array<int, array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null}>
+	 * @see WP_HTML_Style_Attribute_Processor::get_declaration()
+	 *
+	 * @var string
 	 */
-	private $declarations = array();
+	private $declarations = '';
+
+	/**
+	 * Number of parsed declarations.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var int
+	 */
+	private $declaration_count = 0;
 
 	/**
 	 * Byte offset of the whitespace token that ends the style, or null when
@@ -234,10 +250,10 @@ class WP_HTML_Style_Attribute_Processor {
 	public function next_declaration( ?string $property_name = null ): bool {
 		$this->ensure_parsed();
 
-		for ( $i = $this->current_declaration + 1; $i < count( $this->declarations ); $i++ ) {
+		for ( $i = $this->current_declaration + 1; $i < $this->declaration_count; $i++ ) {
 			if (
 				null === $property_name ||
-				$this->matches_property_name( $this->declarations[ $i ]['name'], $property_name )
+				$this->matches_property_name( $this->get_declaration_name( $i ), $property_name )
 			) {
 				$this->current_declaration         = $i;
 				$this->current_declaration_removed = false;
@@ -245,7 +261,7 @@ class WP_HTML_Style_Attribute_Processor {
 			}
 		}
 
-		$this->current_declaration         = count( $this->declarations );
+		$this->current_declaration         = $this->declaration_count;
 		$this->current_declaration_removed = false;
 		return false;
 	}
@@ -525,7 +541,7 @@ class WP_HTML_Style_Attribute_Processor {
 
 		$this->ensure_parsed();
 
-		$old_declaration_count = count( $this->declarations );
+		$old_declaration_count = $this->declaration_count;
 		$insert_at             = $this->get_append_offset();
 		$eof_repair            = $this->get_eof_repair( $insert_at );
 		if ( null === $eof_repair ) {
@@ -614,7 +630,8 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @ignore
 	 */
 	private function parse(): void {
-		$this->declarations              = array();
+		$this->declarations              = '';
+		$this->declaration_count         = 0;
 		$this->trailing_whitespace_start = null;
 
 		$processor = WP_CSS_Token_Processor::create( $this->style );
@@ -628,6 +645,7 @@ class WP_HTML_Style_Attribute_Processor {
 		$ends_at_block_end   = false;
 		$name                = '';
 		$name_start          = 0;
+		$name_end            = 0;
 		$colon_end           = 0;
 		$value_start         = 0;
 		$value_end           = null;
@@ -669,6 +687,7 @@ class WP_HTML_Style_Attribute_Processor {
 						$name            = (string) $processor->get_token()->get_value();
 						$name            = $this->is_custom_property_name( $name ) ? $name : strtolower( $name );
 						$name_start      = $start;
+						$name_end        = $end;
 						$value_end       = null;
 						$is_valid        = true;
 						$has_block       = false;
@@ -757,7 +776,7 @@ class WP_HTML_Style_Attribute_Processor {
 
 					// CSS drops a `!` that does not start the priority, and a `{}` block that is not the whole value outside a custom property.
 					if ( $is_valid && 0 === $bang_count && ( ! $has_block || 0 === $other_count || $this->is_custom_property_name( $name ) ) ) {
-						$this->add_declaration( $name, $name_start, $end, $value_start, $value_end, $important_start, $important_end );
+						$this->add_declaration( $name_start, $name_end, $end, $value_start, $value_end, $important_start, $important_end );
 					}
 				}
 
@@ -819,25 +838,87 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @access private
 	 * @ignore
 	 *
-	 * @param string   $name            Property name, lowercased unless it is a custom property.
-	 * @param int      $start           Byte offset of the property name.
+	 * @param int      $name_start      Byte offset of the property name, where the declaration starts.
+	 * @param int      $name_end        Byte offset after the property name.
 	 * @param int      $after           Byte offset after the declaration and its semicolon.
 	 * @param int      $value_start     Byte offset of the value.
 	 * @param int      $value_end       Byte offset after the value.
 	 * @param int|null $important_start Byte offset of the `!` of the priority, or null.
 	 * @param int|null $important_end   Byte offset after the priority, or null.
 	 */
-	private function add_declaration( string $name, int $start, int $after, int $value_start, int $value_end, ?int $important_start, ?int $important_end ): void {
-		$this->declarations[] = array(
-			'name'            => $name,
-			'start'           => $start,
-			'after'           => $after,
-			'value_start'     => $value_start,
-			'value_end'       => $value_end,
-			'important'       => null !== $important_start,
-			'important_start' => $important_start,
-			'important_end'   => $important_end,
+	private function add_declaration( int $name_start, int $name_end, int $after, int $value_start, int $value_end, ?int $important_start, ?int $important_end ): void {
+		$this->declarations .= pack( 'V8', $name_start, $name_end, $name_start, $after, $value_start, $value_end, $important_start ?? 0, $important_end ?? 0 );
+		++$this->declaration_count;
+	}
+
+	/**
+	 * Gets a parsed declaration.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param int $index Declaration index.
+	 * @return array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null}|null
+	 *         Declaration, or null when there is no declaration at the index.
+	 */
+	private function get_declaration( int $index ): ?array {
+		if ( $index < 0 || $index >= $this->declaration_count ) {
+			return null;
+		}
+
+		$offsets   = unpack( 'V8', $this->declarations, $index * 32 );
+		$important = $offsets[8] > $offsets[7];
+
+		return array(
+			'name'            => $this->decode_property_name( $offsets[1], $offsets[2] ),
+			'start'           => $offsets[3],
+			'after'           => $offsets[4],
+			'value_start'     => $offsets[5],
+			'value_end'       => $offsets[6],
+			'important'       => $important,
+			'important_start' => $important ? $offsets[7] : null,
+			'important_end'   => $important ? $offsets[8] : null,
 		);
+	}
+
+	/**
+	 * Gets the property name of a parsed declaration.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param int $index Declaration index, which must exist.
+	 * @return string Property name, lowercased unless it is a custom property.
+	 */
+	private function get_declaration_name( int $index ): string {
+		$offsets = unpack( 'V2', $this->declarations, $index * 32 );
+		return $this->decode_property_name( $offsets[1], $offsets[2] );
+	}
+
+	/**
+	 * Decodes the property name at a byte range of the style.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param int $start Byte offset of the ident token of the name.
+	 * @param int $end   Byte offset after the ident token.
+	 * @return string Property name, lowercased unless it is a custom property.
+	 */
+	private function decode_property_name( int $start, int $end ): string {
+		$name = substr( $this->style, $start, $end - $start );
+
+		// An ident of only ASCII letters, digits, `-` and `_` is its own value.
+		if ( strlen( $name ) !== strspn( $name, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' ) ) {
+			$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $start, $end - $start );
+			$processor->next_token();
+			$name = (string) $processor->get_token()->get_value();
+		}
+
+		return $this->is_custom_property_name( $name ) ? $name : strtolower( $name );
 	}
 
 	/**
@@ -901,15 +982,11 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null}|null
 	 */
 	private function get_current_declaration(): ?array {
-		if (
-			$this->current_declaration_removed ||
-			$this->current_declaration < 0 ||
-			! isset( $this->declarations[ $this->current_declaration ] )
-		) {
+		if ( $this->current_declaration_removed ) {
 			return null;
 		}
 
-		return $this->declarations[ $this->current_declaration ];
+		return $this->get_declaration( $this->current_declaration );
 	}
 
 	/**
@@ -931,14 +1008,11 @@ class WP_HTML_Style_Attribute_Processor {
 		$candidate       = new self( $candidate_style );
 		$candidate->ensure_parsed();
 
-		if (
-			count( $candidate->declarations ) !== count( $this->declarations ) ||
-			! isset( $candidate->declarations[ $this->current_declaration ] )
-		) {
+		$updated_declaration = $candidate->get_declaration( $this->current_declaration );
+		if ( $candidate->declaration_count !== $this->declaration_count || null === $updated_declaration ) {
 			return null;
 		}
 
-		$updated_declaration = $candidate->declarations[ $this->current_declaration ];
 		if (
 			$updated_declaration['name'] !== $declaration['name'] ||
 			$updated_declaration['important'] !== $expected_important
@@ -977,26 +1051,27 @@ class WP_HTML_Style_Attribute_Processor {
 		$candidate       = new self( $candidate_style );
 		$candidate->ensure_parsed();
 
-		if ( count( $candidate->declarations ) !== count( $this->declarations ) - 1 ) {
+		if ( $candidate->declaration_count !== $this->declaration_count - 1 ) {
 			return null;
 		}
 
 		$candidate_index = 0;
-		foreach ( $this->declarations as $index => $declaration ) {
+		for ( $index = 0; $index < $this->declaration_count; $index++ ) {
 			if ( $removed_declaration === $index ) {
 				continue;
 			}
 
-			if ( ! isset( $candidate->declarations[ $candidate_index ] ) ) {
+			$declaration           = $this->get_declaration( $index );
+			$candidate_declaration = $candidate->get_declaration( $candidate_index );
+			if ( null === $declaration || null === $candidate_declaration ) {
 				return null;
 			}
 
-			$candidate_declaration = $candidate->declarations[ $candidate_index ];
-			$value                 = trim(
+			$value           = trim(
 				substr( $this->style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
 				self::WHITESPACE
 			);
-			$candidate_value       = trim(
+			$candidate_value = trim(
 				substr( $candidate_style, $candidate_declaration['value_start'], $candidate_declaration['value_end'] - $candidate_declaration['value_start'] ),
 				self::WHITESPACE
 			);
@@ -1028,11 +1103,11 @@ class WP_HTML_Style_Attribute_Processor {
 		$processor = new self( $declaration_text );
 		$processor->ensure_parsed();
 
-		if ( 1 !== count( $processor->declarations ) ) {
+		$declaration = $processor->get_declaration( 0 );
+		if ( 1 !== $processor->declaration_count || null === $declaration ) {
 			return null;
 		}
 
-		$declaration = $processor->declarations[0];
 		return trim(
 			substr( $declaration_text, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
 			self::WHITESPACE
@@ -1052,14 +1127,15 @@ class WP_HTML_Style_Attribute_Processor {
 	private function apply_update( self $updated, int $current_declaration, bool $current_declaration_removed = false ): void {
 		$this->style                     = $updated->style;
 		$this->declarations              = $updated->declarations;
+		$this->declaration_count         = $updated->declaration_count;
 		$this->trailing_whitespace_start = $updated->trailing_whitespace_start;
 		$this->parsed                    = true;
 
 		$this->current_declaration         = $current_declaration;
 		$this->current_declaration_removed = $current_declaration_removed;
 
-		if ( $this->current_declaration >= count( $this->declarations ) ) {
-			$this->current_declaration = count( $this->declarations );
+		if ( $this->current_declaration >= $this->declaration_count ) {
+			$this->current_declaration = $this->declaration_count;
 		}
 	}
 
@@ -1239,12 +1315,13 @@ class WP_HTML_Style_Attribute_Processor {
 		$candidate       = new self( $candidate_style );
 		$candidate->ensure_parsed();
 
-		if ( count( $candidate->declarations ) !== $old_declaration_count + 1 ) {
+		if ( $candidate->declaration_count !== $old_declaration_count + 1 ) {
 			return null;
 		}
 
-		foreach ( $candidate->declarations as $declaration ) {
-			if ( $expected_start === $declaration['start'] && $expected_after === $declaration['after'] ) {
+		for ( $index = 0; $index < $candidate->declaration_count; $index++ ) {
+			$declaration = $candidate->get_declaration( $index );
+			if ( null !== $declaration && $expected_start === $declaration['start'] && $expected_after === $declaration['after'] ) {
 				$parsed_value = trim(
 					substr( $candidate_style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
 					self::WHITESPACE
