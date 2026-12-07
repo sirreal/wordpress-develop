@@ -2619,4 +2619,32 @@ CSS;
 		);
 		$this->assertSame( $expected_tokens, $actual_tokens );
 	}
+
+	/**
+	 * Tests that create() returns a processor positioned before the first token.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers WP_CSS_Token_Processor::create
+	 */
+	public function test_create_returns_processor_before_first_token(): void {
+		$processor = WP_CSS_Token_Processor::create( 'a' );
+
+		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $processor );
+		$this->assertNull( $processor->get_token_type() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 0, $processor->get_token_start() );
+	}
+
+	/**
+	 * Tests that the constructor cannot be called from outside the class.
+	 *
+	 * @ticket 65738
+	 */
+	public function test_constructor_is_not_public(): void {
+		$this->expectException( Error::class );
+		$this->expectExceptionMessage( 'private' );
+
+		new WP_CSS_Token_Processor( 'a' );
+	}
 }
