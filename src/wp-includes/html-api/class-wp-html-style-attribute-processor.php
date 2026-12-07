@@ -150,7 +150,7 @@ class WP_HTML_Style_Attribute_Processor {
 	 *                             ╰────────╯      !important start to end
 	 *
 	 * Both `!important` offsets are 0 when the declaration has no priority.
-	 * The offsets fit in 32 bits because a style is shorter than 4 GiB.
+	 * The offsets fit in 32 bits for a style shorter than 4 GiB.
 	 *
 	 * @since 7.3.0
 	 * @ignore
@@ -643,7 +643,7 @@ class WP_HTML_Style_Attribute_Processor {
 		$end       = 0;
 
 		$ends_at_block_end   = false;
-		$name                = '';
+		$is_custom           = false;
 		$name_start          = 0;
 		$name_end            = 0;
 		$colon_end           = 0;
@@ -684,8 +684,7 @@ class WP_HTML_Style_Attribute_Processor {
 					$state = 'skip';
 					if ( WP_CSS_Token_Processor::TOKEN_IDENT === $type ) {
 						$state           = 'name';
-						$name            = (string) $processor->get_token()->get_value();
-						$name            = $this->is_custom_property_name( $name ) ? $name : strtolower( $name );
+						$is_custom       = $this->is_custom_property_name( (string) $processor->get_token()->get_value() );
 						$name_start      = $start;
 						$name_end        = $end;
 						$value_end       = null;
@@ -774,8 +773,12 @@ class WP_HTML_Style_Attribute_Processor {
 						$value_end   = $colon_end;
 					}
 
-					// CSS drops a `!` that does not start the priority, and a `{}` block that is not the whole value outside a custom property.
-					if ( $is_valid && 0 === $bang_count && ( ! $has_block || 0 === $other_count || $this->is_custom_property_name( $name ) ) ) {
+					/*
+					 * CSS drops the declaration for a `!` outside the priority and,
+					 * except in a custom property, for a `{}` block that is not the
+					 * whole value.
+					 */
+					if ( $is_valid && 0 === $bang_count && ( ! $has_block || 0 === $other_count || $is_custom ) ) {
 						$this->add_declaration( $name_start, $name_end, $end, $value_start, $value_end, $important_start, $important_end );
 					}
 				}
