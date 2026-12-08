@@ -2170,7 +2170,7 @@ class WP_Theme_JSON {
 		$open    = array();
 		$closers = array();
 
-		$processor = new WP_CSS_Token_Processor( $css );
+		$processor = WP_CSS_Token_Processor::create( $css );
 		for ( $i = 0; $processor->next_token(); $i++ ) {
 			$type  = $processor->get_token_type();
 			$start = $processor->get_token_start();
@@ -2517,7 +2517,7 @@ class WP_Theme_JSON {
 		$is_colon      = array();
 		$is_combinator = array();
 
-		$processor = new WP_CSS_Token_Processor( $selector );
+		$processor = WP_CSS_Token_Processor::create( $selector );
 		$depth     = 0;
 		$split_at  = null;
 		while ( null === $split_at && $processor->next_token() ) {
