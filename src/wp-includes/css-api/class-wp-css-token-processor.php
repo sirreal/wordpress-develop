@@ -525,7 +525,7 @@ final class WP_CSS_Token_Processor {
 		if ( $start < $this->range_start || $length < 0 || $length > $this->range_end - $start ) {
 			_doing_it_wrong(
 				__METHOD__,
-				__( 'The range must lie inside the CSS string and inside the range of the processor that creates it.' ),
+				'The range must lie inside the CSS string and inside the range of the processor that creates it.',
 				'7.3.0'
 			);
 			return null;
