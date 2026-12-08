@@ -478,18 +478,6 @@ final class WP_CSS_Token_Processor {
 	 * index the whole string. The range must lie inside this processor's
 	 * range. A processor from create() has the whole string as its range.
 	 *
-	 * A range of whole component values returns the same tokens that start
-	 * in that range when the whole string is tokenized. Both boundaries
-	 * must fall between tokens or at the start or end of the string. A range
-	 * may select whole values inside a function or block, such as `x` in
-	 * `f(x)`. If it includes an opening token or its matching closing token,
-	 * it must include the whole function or block. An unclosed function or
-	 * block extends to the end of the string.
-	 *
-	 * If a range within the byte bounds breaks these rules, its tokens are
-	 * unspecified. Iteration still ends. Each token starts within the range
-	 * and ends at or before the end of the string.
-	 *
 	 * The same bytes tokenized as a string of their own can differ. A `\`
 	 * followed by a newline is a delim token, but a `\` at the end of the
 	 * input starts an escape:
@@ -514,6 +502,14 @@ final class WP_CSS_Token_Processor {
 	 * // Outputs:
 	 * // ident-token at byte 0
 	 * ```
+	 *
+	 * A range of whole component values returns the tokens that start there
+	 * when the original string is tokenized. In `f(x)`, both `f(x)` and `x`
+	 * are whole component values.
+	 *
+	 * If a range within the byte bounds breaks these rules, its tokens are
+	 * unspecified. Iteration still ends. Each token starts within the range
+	 * and ends at or before the end of the string.
 	 *
 	 * Two ranges that split component values:
 	 *
