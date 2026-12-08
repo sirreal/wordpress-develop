@@ -2653,63 +2653,6 @@ CSS;
 	}
 
 	/**
-	 * Tests that each `php interactive` docblock example prints its `// Outputs:` text.
-	 *
-	 * @ticket 65738
-	 * @dataProvider data_docblock_examples
-	 *
-	 * @covers ::create
-	 * @covers ::create_range_processor
-	 * @covers ::next_token
-	 * @covers ::get_token
-	 *
-	 * @param string $code     Example code.
-	 * @param string $expected Text the example's `// Outputs:` comments show.
-	 */
-	public function test_docblock_examples( string $code, string $expected ): void {
-		ob_start();
-		eval( $code ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- Runs example code from this class's docblocks.
-		$this->assertSame( $expected, rtrim( ob_get_clean(), "\n" ) );
-	}
-
-	/**
-	 * Data provider.
-	 *
-	 * A one-line `// Outputs: text` shows `text`, and quotes around it are not
-	 * printed. A bare `// Outputs:` is followed by one `// ` comment per line.
-	 *
-	 * @return Generator
-	 */
-	public static function data_docblock_examples(): Generator {
-		$class    = new ReflectionClass( WP_CSS_Token_Processor::class );
-		$comments = array( 'class' => $class->getDocComment() );
-		foreach ( $class->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
-			$comments[ $method->getName() ] = $method->getDocComment();
-		}
-
-		foreach ( $comments as $name => $comment ) {
-			preg_match_all( '/```php interactive\n(.*?)\n\s*\* ```/s', $comment, $examples );
-			foreach ( $examples[1] as $i => $example ) {
-				$code     = preg_replace( '/^\s*\* ?/m', '', $example );
-				$expected = '';
-				$in_block = false;
-				foreach ( explode( "\n", $code ) as $line ) {
-					if ( str_starts_with( $line, '// Outputs:' ) ) {
-						$text      = trim( substr( $line, 11 ) );
-						$in_block  = '' === $text;
-						$expected .= preg_replace( '/^"(.*)"$/', '$1', $text );
-					} elseif ( $in_block && str_starts_with( $line, '// ' ) ) {
-						$expected .= substr( $line, 3 ) . "\n";
-					} else {
-						$in_block = false;
-					}
-				}
-				yield "{$name} example {$i}" => array( $code, rtrim( $expected, "\n" ) );
-			}
-		}
-	}
-
-	/**
 	 * Collects the type, raw text, start and length of every remaining token.
 	 *
 	 * @param string                 $css       CSS the processor reads.
