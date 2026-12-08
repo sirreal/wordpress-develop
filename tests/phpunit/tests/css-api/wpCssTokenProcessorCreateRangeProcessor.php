@@ -218,6 +218,44 @@ class Tests_CssApi_WpCssTokenProcessorCreateRangeProcessor extends WP_UnitTestCa
 	}
 
 	/**
+	 * Tests that a range starting inside a token tokenizes as if a token started there.
+	 *
+	 * The range starts at the `;` inside the string token `"a;b"` and covers
+	 * `;b"`. The `"` at its end starts a string token that runs to the end of
+	 * the input.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_start_inside_a_token(): void {
+		$css   = '"a;b" c';
+		$range = WP_CSS_Token_Processor::create( $css )->create_range_processor( 2, 3 );
+
+		$expected = array(
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'    => ';',
+				'start'  => 2,
+				'length' => 1,
+			),
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'    => 'b',
+				'start'  => 3,
+				'length' => 1,
+			),
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_STRING,
+				'raw'    => '" c',
+				'start'  => 4,
+				'length' => 3,
+			),
+		);
+		$this->assertSame( $expected, self::collect_tokens( $css, $range ) );
+	}
+
+	/**
 	 * Tests that a range produces the tokens that the whole string has in that range.
 	 *
 	 * @ticket 65738
