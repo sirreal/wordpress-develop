@@ -503,11 +503,10 @@ final class WP_CSS_Token_Processor {
 	 * // ident-token at byte 0
 	 * ```
 	 *
-	 * The range must hold whole component values: tokens, and functions and
-	 * blocks through their closing bracket. Otherwise its tokens are
-	 * unspecified, though tokenizing still ends. The processor does not check
-	 * this, because the check needs the tokens before `$start`. Two ranges
-	 * that break the rule:
+	 * The range must not split a component value: a token, a function or a
+	 * block. Otherwise its tokens are unspecified, though tokenizing still
+	 * ends. The processor does not check this, because the check needs the
+	 * tokens before `$start`. Two ranges that break the rule:
 	 *
 	 *     content: "a;b"; color: red;
 	 *                ╰┬╯
