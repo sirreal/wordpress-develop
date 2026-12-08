@@ -323,7 +323,7 @@ final class WP_CSS_Token {
 	 * Example:
 	 *
 	 * ```php interactive
-	 * $processor = new WP_CSS_Token_Processor( "a /* b *\x2F c" );
+	 * $processor = WP_CSS_Token_Processor::create( "a /* b *\x2F c" );
 	 * while ( $processor->next_token() ) {
 	 *     $token = $processor->get_token();
 	 *     if ( ! $token->is_whitespace_or_comment() ) {
