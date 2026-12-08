@@ -2637,27 +2637,14 @@ CSS;
 	}
 
 	/**
-	 * Tests that an anonymous subclass can be created and that both factories return the subclass.
+	 * Tests that the constructor cannot be called from outside the class.
 	 *
 	 * @ticket 65738
-	 *
-	 * @covers WP_CSS_Token_Processor::__construct
-	 * @covers WP_CSS_Token_Processor::create
-	 * @covers WP_CSS_Token_Processor::create_range_processor
 	 */
-	public function test_anonymous_subclass(): void {
-		$processor = new class( 'a b' ) extends WP_CSS_Token_Processor {};
-		$subclass  = get_class( $processor );
+	public function test_constructor_is_not_public(): void {
+		$this->expectException( Error::class );
+		$this->expectExceptionMessage( 'private' );
 
-		$this->assertTrue( $processor->next_token() );
-		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $processor->get_token_type() );
-		$this->assertSame( 0, $processor->get_token_start() );
-
-		$this->assertInstanceOf( $subclass, $subclass::create( 'c' ) );
-
-		$range = $processor->create_range_processor( 2, 1 );
-		$this->assertInstanceOf( $subclass, $range );
-		$this->assertTrue( $range->next_token() );
-		$this->assertSame( 2, $range->get_token_start() );
+		new WP_CSS_Token_Processor( 'a' );
 	}
 }

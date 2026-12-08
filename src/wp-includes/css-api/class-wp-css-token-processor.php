@@ -431,18 +431,20 @@ class WP_CSS_Token_Processor {
 	/**
 	 * Constructor.
 	 *
-	 * Prefer create() or create_range_processor(). The constructor is final,
-	 * so those methods can create an instance of any subclass, including an
-	 * anonymous class, with the same arguments.
+	 * Use create() or create_range_processor() to create a processor. The
+	 * constructor is final, so those methods can create an instance of any
+	 * subclass with the same arguments.
 	 *
 	 * @since 7.3.0
+	 * @access private
+	 * @ignore
 	 *
 	 * @see WP_CSS_Token_Processor::create()
 	 * @see WP_CSS_Token_Processor::create_range_processor()
 	 *
 	 * @param string $css CSS source to tokenize.
 	 */
-	final public function __construct( string $css ) {
+	final private function __construct( string $css ) {
 		$this->css       = $css;
 		$this->length    = strlen( $css );
 		$this->range_end = $this->length;
