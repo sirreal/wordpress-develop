@@ -325,7 +325,7 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 * @return WP_CSS_Token The token.
 	 */
 	private static function get_only_token( string $css ): WP_CSS_Token {
-		$processor = new WP_CSS_Token_Processor( $css );
+		$processor = WP_CSS_Token_Processor::create( $css );
 		self::assertTrue( $processor->next_token(), 'The CSS must have a token.' );
 		$token = $processor->get_token();
 		self::assertFalse( $processor->next_token(), 'The CSS must have only one token.' );

@@ -402,7 +402,7 @@ final class WP_CSS_Token {
 	 * Example:
 	 *
 	 * ```php interactive
-	 * $processor = new WP_CSS_Token_Processor( '-.5TURN 1\\64 eg 0 45' );
+	 * $processor = WP_CSS_Token_Processor::create( '-.5TURN 1\\64 eg 0 45' );
 	 * while ( $processor->next_token() ) {
 	 *     $token = $processor->get_token();
 	 *     if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $token->get_type() ) {
@@ -449,7 +449,7 @@ final class WP_CSS_Token {
 	 * Example:
 	 *
 	 * ```php interactive
-	 * $processor = new WP_CSS_Token_Processor( '10DVH 1\\70 x -0.0 50% 10' );
+	 * $processor = WP_CSS_Token_Processor::create( '10DVH 1\\70 x -0.0 50% 10' );
 	 * while ( $processor->next_token() ) {
 	 *     $token = $processor->get_token();
 	 *     if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $token->get_type() ) {
