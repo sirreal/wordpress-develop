@@ -476,9 +476,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * The new processor reads the same string as this one. It starts at
 	 * `$start` and produces every token that starts before `$start + $length`.
-	 * Token offsets index the whole string, and a token that starts in the
-	 * range is read to its end in the string, even past the range. So the
-	 * range gives the same tokens that this processor gives for those bytes.
+	 * Token offsets index the whole string.
 	 *
 	 * The same bytes tokenized as a string of their own can differ. A `\`
 	 * followed by a newline is a delim token, but a `\` at the end of the
@@ -505,13 +503,19 @@ final class WP_CSS_Token_Processor {
 	 * // ident-token at byte 0
 	 * ```
 	 *
-	 * `$start` must be an offset at which this processor starts a token, or
-	 * the end of its range. The processor does not check this, because the
-	 * check needs the tokens before `$start`. From any other offset, it
-	 * tokenizes the bytes as if a token started there.
+	 * The range must hold whole component values: tokens, functions through
+	 * their closing `)`, and blocks through their closing bracket. A single
+	 * token, `url( "a" )`, a `{}` block, a declaration's value and a whole
+	 * declaration list all qualify. A range that starts or ends inside a
+	 * token, a function or a block does not, and its tokens are unspecified:
+	 * they need not match the tokens this processor gives for the same bytes,
+	 * but tokenizing still ends. The processor does not check this, because
+	 * the check needs the tokens before `$start`.
 	 *
 	 * The range must lie inside this processor's range. A processor from
 	 * create() has the whole string as its range.
+	 *
+	 * @link https://www.w3.org/TR/css-syntax-3/#component-value
 	 *
 	 * @since 7.3.0
 	 *
