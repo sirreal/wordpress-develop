@@ -505,11 +505,10 @@ final class WP_CSS_Token_Processor {
 	 * // ident-token at byte 0
 	 * ```
 	 *
-	 * `$start` must be a byte offset at which a token starts when the whole
-	 * string is tokenized, or the length of the string. The processor does
-	 * not check this, because the check needs the tokens before `$start`.
-	 * From any other offset, it tokenizes the bytes as if a token started
-	 * there.
+	 * `$start` must be an offset at which this processor starts a token, or
+	 * the end of its range. The processor does not check this, because the
+	 * check needs the tokens before `$start`. From any other offset, it
+	 * tokenizes the bytes as if a token started there.
 	 *
 	 * The range must lie inside this processor's range. A processor from
 	 * create() has the whole string as its range.
