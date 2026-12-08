@@ -503,14 +503,22 @@ final class WP_CSS_Token_Processor {
 	 * // ident-token at byte 0
 	 * ```
 	 *
-	 * The range must hold whole component values: tokens, functions through
-	 * their closing `)`, and blocks through their closing bracket. A single
-	 * token, `url( "a" )`, a `{}` block, a declaration's value and a whole
-	 * declaration list all qualify. A range that starts or ends inside a
-	 * token, a function or a block does not, and its tokens are unspecified:
-	 * they need not match the tokens this processor gives for the same bytes,
-	 * but tokenizing still ends. The processor does not check this, because
-	 * the check needs the tokens before `$start`.
+	 * The range must hold whole component values: tokens, and functions and
+	 * blocks through their closing bracket. Otherwise its tokens are
+	 * unspecified, though tokenizing still ends. The processor does not check
+	 * this, because the check needs the tokens before `$start`. Two ranges
+	 * that break the rule:
+	 *
+	 *     content: "a;b"; color: red;
+	 *                ╰┬╯
+	 *     Starts inside the string `"a;b"`. The range reads `;` as a
+	 *     semicolon, and its `"` opens a new string through the end of
+	 *     the input.
+	 *
+	 *     width: calc( 1px + 2px );
+	 *            ╰───┬───╯
+	 *     Ends inside `calc()`. The range holds the function token but not
+	 *     its closing `)`.
 	 *
 	 * The range must lie inside this processor's range. A processor from
 	 * create() has the whole string as its range.
