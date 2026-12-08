@@ -2627,7 +2627,7 @@ CSS;
 	 *
 	 * @ticket 65738
 	 *
-	 * @covers WP_CSS_Token_Processor::create
+	 * @covers ::create
 	 */
 	public function test_create_returns_processor_before_first_token(): void {
 		$processor = WP_CSS_Token_Processor::create( 'a' );
@@ -2642,6 +2642,8 @@ CSS;
 	 * Tests that the constructor cannot be called from outside the class.
 	 *
 	 * @ticket 65738
+	 *
+	 * @covers ::__construct
 	 */
 	public function test_constructor_is_not_public(): void {
 		$this->expectException( Error::class );
