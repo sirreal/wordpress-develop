@@ -196,7 +196,7 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 * @covers ::ends_with_eof_escape
 	 */
 	public function test_ends_with_eof_escape( string $css, string $expected_type, bool $expected ): void {
-		$processor = new WP_CSS_Token_Processor( $css );
+		$processor = WP_CSS_Token_Processor::create( $css );
 		$token     = null;
 		while ( $processor->next_token() ) {
 			$token = $processor->get_token();

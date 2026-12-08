@@ -326,7 +326,7 @@ final class WP_CSS_Token {
 	 * Example:
 	 *
 	 * ```php interactive
-	 * $processor = new WP_CSS_Token_Processor( 'Inter\\' );
+	 * $processor = WP_CSS_Token_Processor::create( 'Inter\\' );
 	 * $processor->next_token();
 	 * $token = $processor->get_token();
 	 * echo $token->get_value() . "\n";
