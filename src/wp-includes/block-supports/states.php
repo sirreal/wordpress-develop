@@ -623,7 +623,7 @@ function wp_get_state_selector_ancestor( $selector, $block_name ) {
 	 *     .wp-block-list > li:not(.x) a
 	 *     ╰──── ancestor ─╯╰─ next ──╯
 	 */
-	$processor       = new WP_CSS_Token_Processor( $selector );
+	$processor       = WP_CSS_Token_Processor::create( $selector );
 	$ancestor_length = 0;
 	$next_compound   = '';
 	$depth           = 0;
