@@ -302,6 +302,8 @@ class Tests_CssApi_WpCssTokenProcessorCreateRangeProcessor extends WP_UnitTestCa
 		return array(
 			'Declarations'                  => array( 'color: red; width: calc(1px + 2px)' ),
 			'Backslash before a newline'    => array( "--x: a\\\n; b: c\\" ),
+			'Backslash before CR LF'        => array( "a\\\r\nb \\\r c\r\n" ),
+			'Backslash before a form feed'  => array( "a\\\fb \\\f" ),
 			'Strings and comments'          => array( "a: 'x;y' /* z */ \"w" ),
 			'URL and bad URL'               => array( 'a: url( b.png ) url(c d) e' ),
 			'Escapes and numbers'           => array( '\\66 oo #\\31 a 1\\70 x -1.5e3% --y' ),
