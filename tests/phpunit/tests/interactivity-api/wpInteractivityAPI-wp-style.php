@@ -97,8 +97,8 @@ class Tests_WP_Interactivity_API_WP_Style extends WP_UnitTestCase {
 		// Adds a new property when multiple existing properties do not match.
 		$this->assertSame( 'color:red;margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'padding' => '10px' ) ) );
 
-		// Keeps whitespace in existing declarations and trims the new value.
-		$this->assertSame( ' color : red; margin : 5px;  padding: 10px;', $this->style_after_directives( ' color : red; margin : 5px; ', array( 'padding' => ' 10px ' ) ) );
+		// Keeps whitespace in existing declarations, inserts the new declaration before the trailing whitespace and trims the new value.
+		$this->assertSame( ' color : red; margin : 5px; padding: 10px; ', $this->style_after_directives( ' color : red; margin : 5px; ', array( 'padding' => ' 10px ' ) ) );
 
 		// Updates a property when it's not the first one in the value.
 		$this->assertSame( 'color:red; margin: 15px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'margin' => '15px' ) ) );
