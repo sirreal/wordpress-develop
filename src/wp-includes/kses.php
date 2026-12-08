@@ -4529,7 +4529,7 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
 			 * percentages for `translate`, mirroring the style engine.
 			 */
 			if ( $allow_css && ( $angle_attr || $translate_attr ) ) {
-				$processor = new WP_CSS_Token_Processor( trim( $parts[1] ) );
+				$processor = WP_CSS_Token_Processor::create( trim( $parts[1] ) );
 				$tokens    = array();
 				while ( $processor->next_token() ) {
 					$tokens[] = $processor->get_token();
