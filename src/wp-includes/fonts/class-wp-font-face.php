@@ -405,7 +405,7 @@ class WP_Font_Face {
 			return null;
 		}
 
-		$processor = new WP_CSS_Token_Processor( (string) $value );
+		$processor = WP_CSS_Token_Processor::create( (string) $value );
 		$number    = null;
 
 		while ( $processor->next_token() ) {
