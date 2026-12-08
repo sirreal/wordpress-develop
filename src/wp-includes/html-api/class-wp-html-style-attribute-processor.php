@@ -135,13 +135,12 @@ class WP_HTML_Style_Attribute_Processor {
 	private $style;
 
 	/**
-	 * Parsed declarations, 32 bytes each.
+	 * Parsed declarations, packed with `pack( 'V8', ... )`.
 	 *
-	 * A declaration is eight byte offsets into the style text, packed as
-	 * unsigned 32-bit little-endian integers in this order: name start, name
-	 * end, start, after, value start, value end, `!important` start and
-	 * `!important` end. The offsets of the second declaration in this style
-	 * are:
+	 * A declaration is eight byte offsets into the style text, in this order:
+	 * name start, name end, start, after, value start, value end,
+	 * `!important` start and `!important` end. The offsets of the second
+	 * declaration in this style are:
 	 *
 	 *     color: red;  width: 1px !important;  top: 0
 	 *                  ╰───╯                      name start to name end
@@ -150,7 +149,6 @@ class WP_HTML_Style_Attribute_Processor {
 	 *                             ╰────────╯      !important start to end
 	 *
 	 * Both `!important` offsets are 0 when the declaration has no priority.
-	 * The offsets fit in 32 bits for a style shorter than 4 GiB.
 	 *
 	 * @since 7.3.0
 	 * @ignore
