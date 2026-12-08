@@ -81,7 +81,7 @@
  * @link https://www.w3.org/TR/css-syntax-3/#tokenization
  * @link https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G66453
  */
-class WP_CSS_Token_Processor {
+final class WP_CSS_Token_Processor {
 	/**
 	 * Token type constants matching the CSS Syntax Level 3 specification.
 	 *
@@ -431,9 +431,7 @@ class WP_CSS_Token_Processor {
 	/**
 	 * Constructor.
 	 *
-	 * Use create() or create_range_processor() to create a processor. The
-	 * constructor is final, so those methods can create an instance of any
-	 * subclass with the same arguments.
+	 * Use create() or create_range_processor() to create a processor.
 	 *
 	 * @since 7.3.0
 	 * @access private
@@ -444,7 +442,7 @@ class WP_CSS_Token_Processor {
 	 *
 	 * @param string $css CSS source to tokenize.
 	 */
-	final private function __construct( string $css ) {
+	private function __construct( string $css ) {
 		$this->css       = $css;
 		$this->length    = strlen( $css );
 		$this->range_end = $this->length;
@@ -467,10 +465,10 @@ class WP_CSS_Token_Processor {
 	 * @since 7.3.0
 	 *
 	 * @param string $css CSS source to tokenize.
-	 * @return static The created processor.
+	 * @return self The created processor.
 	 */
 	public static function create( string $css ): self {
-		return new static( $css );
+		return new self( $css );
 	}
 
 	/**
@@ -520,7 +518,7 @@ class WP_CSS_Token_Processor {
 	 *
 	 * @param int $start  Byte offset of the first token.
 	 * @param int $length Byte length of the range.
-	 * @return static|null The created processor, or null when the range is not
+	 * @return self|null The created processor, or null when the range is not
 	 *                     inside this processor's range.
 	 */
 	public function create_range_processor( int $start, int $length ): ?self {
@@ -533,7 +531,7 @@ class WP_CSS_Token_Processor {
 			return null;
 		}
 
-		$processor              = new static( $this->css );
+		$processor              = new self( $this->css );
 		$processor->at          = $start;
 		$processor->range_start = $start;
 		$processor->range_end   = $start + $length;
