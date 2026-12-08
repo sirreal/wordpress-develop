@@ -4549,10 +4549,10 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  * Filters an inline style attribute by parsing it as a declaration list.
  *
  * Parses the list with WP_HTML_Style_Attribute_Processor, drops the
- * declarations the policy rejects, and joins the
- * WP_HTML_Style_Attribute_Processor::serialize_declaration() text of the
- * rest, `property: value;` each, with a space. The unit of rejection is one
- * declaration.
+ * declarations the policy rejects, and joins the rest with a space, each
+ * written as WP_HTML_Style_Attribute_Processor::serialize_declaration()
+ * writes it, `property: value;`. Each value is checked and serialized in
+ * one pass over its tokens. The unit of rejection is one declaration.
  * Declarations CSS drops at parse time never reach the policy because
  * the processor does not expose them.
  *
@@ -4620,13 +4620,15 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 			continue;
 		}
 
-		if ( ! _safecss_filter_attr_value_is_allowed( $processor->get_value_tokens(), $allowed_protocols, $is_custom ) ) {
+		$tokens = _safecss_filter_attr_check_value( $processor->get_value_tokens(), $allowed_protocols, $is_custom );
+		$value  = WP_CSS_Token_Serializer::serialize( $tokens );
+		if ( ! $tokens->getReturn() ) {
 			continue;
 		}
 
 		// The deprecated `safecss_filter_attr_allow_css` filter is applied by the legacy implementation only.
 
-		$declarations[] = $processor->serialize_declaration();
+		$declarations[] = WP_CSS_Token_Serializer::escape_ident( $name ) . ': ' . $value . ( $processor->is_important() ? ' !important' : '' ) . ';';
 	}
 
 	return implode( ' ', $declarations );
@@ -4635,8 +4637,10 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 /**
  * Checks a declaration value's tokens against the function, URL, structure and delimiter policy.
  *
- * Reads the tokens once, forward, and stops at the first token that
- * fails a check.
+ * Reads the tokens once, forward, and yields each token it has read and
+ * not rejected, so the caller can serialize the value in the same pass.
+ * Stops at the first token that fails a check; the tokens yielded before
+ * it are then a prefix of the value.
  *
  * @since 7.3.0
  * @access private
@@ -4646,9 +4650,9 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
  * @param Iterator<int, WP_CSS_Token> $tokens            Value tokens from WP_HTML_Style_Attribute_Processor::get_value_tokens(), not yet read.
  * @param string[]                    $allowed_protocols Allowed URL protocols.
  * @param bool                        $is_custom         Whether the declaration is a custom property.
- * @return bool Whether the value is allowed.
+ * @return Generator<int, WP_CSS_Token, mixed, bool> Value tokens; the generator returns whether the value is allowed.
  */
-function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is_custom ) {
+function _safecss_filter_attr_check_value( $tokens, $allowed_protocols, $is_custom ) {
 	// A function is listed when its result depends only on its arguments and Blink, Gecko and WebKit ship it unprefixed.
 	static $allowed_functions = array(
 		// General purpose value functions.
@@ -4748,9 +4752,8 @@ function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is
 	$depth = 0;
 	for ( ; $tokens->valid(); $tokens->next() ) {
 		$token = $tokens->current();
-		$type  = $token->get_type();
 
-		switch ( $type ) {
+		switch ( $token->get_type() ) {
 			case WP_CSS_Token_Processor::TOKEN_DELIM:
 				$value = $token->get_value();
 				// The output contains no `&`: other tokens escape it, and no property value uses a bare `&`.
@@ -4761,13 +4764,13 @@ function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is
 				if ( '\\' === $value || ord( $value ) < 0x20 || "\x7F" === $value ) {
 					return false;
 				}
-				continue 2;
+				break;
 
 			case WP_CSS_Token_Processor::TOKEN_URL:
 				if ( ! _safecss_filter_attr_url_is_allowed( $token->get_value(), $allowed_protocols ) ) {
 					return false;
 				}
-				continue 2;
+				break;
 
 			case WP_CSS_Token_Processor::TOKEN_LEFT_PAREN:
 			case WP_CSS_Token_Processor::TOKEN_LEFT_BRACE:
@@ -4776,57 +4779,61 @@ function _safecss_filter_attr_value_is_allowed( $tokens, $allowed_protocols, $is
 					return false;
 				}
 				++$depth;
-				continue 2;
+				break;
 
 			case WP_CSS_Token_Processor::TOKEN_LEFT_BRACKET:
 				// `[ ]` is valid at the top level, as in `grid-template-columns: [a] 1fr`.
 				++$depth;
-				continue 2;
+				break;
 
 			case WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN:
 			case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET:
 			case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE:
 				--$depth;
-				continue 2;
+				break;
 
 			case WP_CSS_Token_Processor::TOKEN_FUNCTION:
 				++$depth;
-				break;
+				$function_name = strtolower( (string) $token->get_value() );
 
-			default:
+				if ( 'url' !== $function_name ) {
+					if ( ! in_array( $function_name, $allowed_functions, true ) ) {
+						return false;
+					}
+					break;
+				}
+
+				// `url("...")` tokenizes as a function with one string argument, closed by `)` or the end of the input. Anything else inside is invalid CSS.
+				yield $token;
+				$tokens->next();
+				while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
+					yield $tokens->current();
+					$tokens->next();
+				}
+				if ( ! $tokens->valid() || WP_CSS_Token_Processor::TOKEN_STRING !== $tokens->current()->get_type() ) {
+					return false;
+				}
+				if ( ! _safecss_filter_attr_url_is_allowed( $tokens->current()->get_value(), $allowed_protocols ) ) {
+					return false;
+				}
+				yield $tokens->current();
+				$tokens->next();
+				while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
+					yield $tokens->current();
+					$tokens->next();
+				}
+				if ( $tokens->valid() && WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN !== $tokens->current()->get_type() ) {
+					return false;
+				}
+				if ( $tokens->valid() ) {
+					yield $tokens->current();
+				}
+				// The loop's next() consumes the `)`.
+				--$depth;
 				continue 2;
 		}
 
-		$function_name = strtolower( (string) $token->get_value() );
-
-		if ( 'url' === $function_name ) {
-			// `url("...")` tokenizes as a function with one string argument, closed by `)` or the end of the input. Anything else inside is invalid CSS.
-			$tokens->next();
-			while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
-				$tokens->next();
-			}
-			if ( ! $tokens->valid() || WP_CSS_Token_Processor::TOKEN_STRING !== $tokens->current()->get_type() ) {
-				return false;
-			}
-			$string = $tokens->current();
-			$tokens->next();
-			while ( $tokens->valid() && _safecss_filter_attr_is_trivia( $tokens->current() ) ) {
-				$tokens->next();
-			}
-			if ( $tokens->valid() && WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN !== $tokens->current()->get_type() ) {
-				return false;
-			}
-			if ( ! _safecss_filter_attr_url_is_allowed( $string->get_value(), $allowed_protocols ) ) {
-				return false;
-			}
-			// The loop's next() consumes the `)`.
-			--$depth;
-			continue;
-		}
-
-		if ( ! in_array( $function_name, $allowed_functions, true ) ) {
-			return false;
-		}
+		yield $token;
 	}
 
 	return true;

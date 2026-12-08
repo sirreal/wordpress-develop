@@ -29,7 +29,7 @@ signature and docblock. It builds the allowed property list once, applies
   unchanged except that it receives the list.
 
 The declarations helper uses three further private helpers:
-`_safecss_filter_attr_value_is_allowed()`, `_safecss_filter_attr_url_is_allowed()`
+`_safecss_filter_attr_check_value()`, `_safecss_filter_attr_url_is_allowed()`
 and `_safecss_filter_attr_is_trivia()`.
 All are `@access private`, `@internal`, `@since 7.3.0`.
 
@@ -67,9 +67,12 @@ The filter reads each value through
 `WP_HTML_Style_Attribute_Processor::get_value_tokens()`, a generator of the
 `WP_CSS_Token` objects covering the value. It reads the generator once,
 forward, and runs the checks on the decoded values, so its peak memory does
-not grow with the length of a value. It writes each accepted declaration with
-`WP_HTML_Style_Attribute_Processor::serialize_declaration()` and has no
-serializer of its own.
+not grow with the length of a value. `_safecss_filter_attr_check_value()`
+yields each token it has checked to `WP_CSS_Token_Serializer::serialize()`,
+so the same pass writes the value; the filter tokenizes each value once. It
+writes each accepted declaration as
+`WP_HTML_Style_Attribute_Processor::serialize_declaration()` writes it and has
+no serializer of its own.
 
 ## Rejection Unit
 
@@ -154,8 +157,8 @@ is valid for its property. Browser grammar is out of scope.
 ## Output
 
 The output is built from the accepted declarations, not cut from the input:
-it joins the `serialize_declaration()` text of each one with a space. Each
-declaration is `property: value;`, with `!important` preserved as
+it joins them with a space, each written as `serialize_declaration()` writes
+it. Each declaration is `property: value;`, with `!important` preserved as
 ` !important` before the `;`. Property names are the decoded names, escaped
 as identifiers. Values are written from their tokens by
 `WP_CSS_Token_Serializer::serialize()`, which follows CSS Syntax Level 3 §9:
@@ -325,7 +328,9 @@ Open during the prototype, now settled:
   passes it to both helpers. The prototype's copy is deleted.
 - **Value access.** The token view of `WP_CSS_Token` objects. The
   prototype's `get_value_source()` is not kept.
-- **Serialization.** `serialize_declaration()` for each accepted declaration.
+- **Serialization.** `WP_CSS_Token_Serializer::serialize()` over the tokens
+  the check yields, formatted as `serialize_declaration()` formats a
+  declaration, so each value is tokenized once.
   Token lists are not a public unit for writing CSS, and the filter's own
   value serializer, which turned every comment run into a space, is deleted:
   in Chrome `calc(1px/**/+/**/2px)` is invalid, and the space made it

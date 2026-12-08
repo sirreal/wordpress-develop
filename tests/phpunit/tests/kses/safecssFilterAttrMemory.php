@@ -11,7 +11,7 @@
  *
  * @covers ::safecss_filter_attr
  * @covers ::_safecss_filter_attr_declarations
- * @covers ::_safecss_filter_attr_value_is_allowed
+ * @covers ::_safecss_filter_attr_check_value
  */
 class Tests_Kses_SafecssFilterAttrMemory extends WP_UnitTestCase {
 	/**
