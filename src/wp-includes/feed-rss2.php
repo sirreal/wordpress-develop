@@ -91,7 +91,7 @@ do_action( 'rss_tag_pre', 'rss2' );
 			<comments><?php comments_link_feed(); ?></comments>
 		<?php endif; ?>
 
-		<dc:creator><![CDATA[<?php the_author(); ?>]]></dc:creator>
+		<dc:creator><?php echo wp_encode_text_as_xml_cdata_section( get_the_author() ); ?></dc:creator>
 		<pubDate><?php echo mysql2date( 'D, d M Y H:i:s +0000', get_post_time( 'Y-m-d H:i:s', true ), false ); ?></pubDate>
 		<?php the_category_rss( 'rss2' ); ?>
 		<guid isPermaLink="false"><?php the_guid(); ?></guid>
@@ -102,7 +102,7 @@ do_action( 'rss_tag_pre', 'rss2' );
 			<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 			<?php $content = get_the_content_feed( 'rss2' ); ?>
 			<?php if ( strlen( $content ) > 0 ) : ?>
-				<content:encoded><![CDATA[<?php echo $content; ?>]]></content:encoded>
+				<content:encoded><?php echo wp_encode_text_as_xml_cdata_section( $content ); ?></content:encoded>
 			<?php else : ?>
 				<content:encoded><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></content:encoded>
 			<?php endif; ?>

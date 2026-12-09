@@ -75,7 +75,7 @@ do_action( 'rss_tag_pre', 'atom' );
 			?>
 		</author>
 
-		<title type="<?php html_type_rss(); ?>"><![CDATA[<?php the_title_rss(); ?>]]></title>
+		<title type="<?php html_type_rss(); ?>"><?php echo wp_encode_text_as_xml_cdata_section( get_the_title_rss() ); ?></title>
 		<link rel="alternate" type="<?php bloginfo_rss( 'html_type' ); ?>" href="<?php the_permalink_rss(); ?>" />
 
 		<id><?php the_guid(); ?></id>
@@ -86,7 +86,7 @@ do_action( 'rss_tag_pre', 'atom' );
 		<summary type="<?php html_type_rss(); ?>"><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></summary>
 
 		<?php if ( ! get_option( 'rss_use_excerpt' ) ) : ?>
-			<content type="<?php html_type_rss(); ?>" xml:base="<?php the_permalink_rss(); ?>"><![CDATA[<?php the_content_feed( 'atom' ); ?>]]></content>
+			<content type="<?php html_type_rss(); ?>" xml:base="<?php the_permalink_rss(); ?>"><?php echo wp_encode_text_as_xml_cdata_section( get_the_content_feed( 'atom' ) ); ?></content>
 		<?php endif; ?>
 
 		<?php

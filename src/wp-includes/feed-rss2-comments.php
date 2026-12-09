@@ -96,15 +96,19 @@ do_action( 'rss_tag_pre', 'rss2-comments' );
 		</title>
 		<link><?php comment_link(); ?></link>
 
-		<dc:creator><![CDATA[<?php echo get_comment_author_rss(); ?>]]></dc:creator>
+		<dc:creator><?php echo wp_encode_text_as_xml_cdata_section( get_comment_author_rss() ); ?></dc:creator>
 		<pubDate><?php echo mysql2date( 'D, d M Y H:i:s +0000', get_comment_time( 'Y-m-d H:i:s', true, false ), false ); ?></pubDate>
 		<guid isPermaLink="false"><?php comment_guid(); ?></guid>
 
 		<?php if ( post_password_required( $comment_post ) ) : ?>
 			<description><?php echo ent2ncr( __( 'Protected Comments: Please enter your password to view comments.' ) ); ?></description>
-			<content:encoded><![CDATA[<?php echo get_the_password_form(); ?>]]></content:encoded>
+			<content:encoded><?php echo wp_encode_text_as_xml_cdata_section( get_the_password_form() ); ?></content:encoded>
 		<?php else : ?>
-			<description><![CDATA[<?php comment_text_rss(); ?>]]></description>
+			<?php
+			/** This filter is documented in wp-includes/feed.php */
+			$comment_text_rss = apply_filters( 'comment_text_rss', get_comment_text() );
+			?>
+			<description><?php echo wp_encode_text_as_xml_cdata_section( $comment_text_rss ); ?></description>
 			<?php
 			/** This filter is documented in wp-includes/comment-template.php */
 			$comment_text = apply_filters( 'comment_text', get_comment_text(), get_comment(), array() );
