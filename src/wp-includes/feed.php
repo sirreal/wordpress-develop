@@ -434,11 +434,11 @@ function get_the_category_rss( $type = null ) {
 
 	foreach ( $cat_names as $cat_name ) {
 		if ( 'rdf' === $type ) {
-			$the_list .= "\t\t<dc:subject><![CDATA[" . esc_cdata( $cat_name ) . "]]></dc:subject>\n";
+			$the_list .= "\t\t<dc:subject>" . wp_encode_text_as_xml_cdata_section( $cat_name ) . "</dc:subject>\n";
 		} elseif ( 'atom' === $type ) {
 			$the_list .= sprintf( '<category scheme="%1$s" term="%2$s" />', esc_attr( $atom_scheme ), esc_attr( $cat_name ) );
 		} else {
-			$the_list .= "\t\t<category><![CDATA[" . esc_cdata( html_entity_decode( $cat_name, ENT_COMPAT, $blog_charset ) ) . "]]></category>\n";
+			$the_list .= "\t\t<category>" . wp_encode_text_as_xml_cdata_section( html_entity_decode( $cat_name, ENT_COMPAT, $blog_charset ) ) . "</category>\n";
 		}
 	}
 

@@ -80,9 +80,9 @@ while ( have_posts() ) :
 	<?php the_category_rss( 'rdf' ); ?>
 
 	<?php if ( get_option( 'rss_use_excerpt' ) ) : ?>
-		<description><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></description>
+		<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 	<?php else : ?>
-		<description><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></description>
+		<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 		<content:encoded><![CDATA[<?php the_content_feed( 'rdf' ); ?>]]></content:encoded>
 	<?php endif; ?>
 

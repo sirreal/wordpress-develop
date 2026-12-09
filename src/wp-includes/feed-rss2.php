@@ -97,14 +97,14 @@ do_action( 'rss_tag_pre', 'rss2' );
 		<guid isPermaLink="false"><?php the_guid(); ?></guid>
 
 		<?php if ( get_option( 'rss_use_excerpt' ) ) : ?>
-			<description><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></description>
+			<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 		<?php else : ?>
-			<description><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></description>
+			<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 			<?php $content = get_the_content_feed( 'rss2' ); ?>
 			<?php if ( strlen( $content ) > 0 ) : ?>
 				<content:encoded><![CDATA[<?php echo $content; ?>]]></content:encoded>
 			<?php else : ?>
-				<content:encoded><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></content:encoded>
+				<content:encoded><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></content:encoded>
 			<?php endif; ?>
 		<?php endif; ?>
 
