@@ -482,12 +482,13 @@ class WP_HTML_Style_Attribute_Processor {
 	 * Adding the priority writes ` !important` before the declaration's
 	 * final `;`. Removing it ends the declaration after its value.
 	 *
-	 * On a declaration, the call always succeeds. The text before the
-	 * inserted ` !important` or `;` ends in a token that the next character
-	 * does not extend: text left open at the end of the style is closed
-	 * first, a token that ends in an escape at the end of the style is
-	 * written from its tokens, and a value that ends in a `\` delim keeps the
-	 * newline after the `\`.
+	 * On a declaration, the call always succeeds, and the new text reads as a
+	 * declaration with the same name and value and the requested priority.
+	 * The text before the inserted ` !important` or `;` ends in a token that
+	 * the next character does not extend: text left open at the end of the
+	 * style is closed first, a token that ends in an escape at the end of the
+	 * style is written from its tokens, and a value that ends in a `\` delim
+	 * keeps the newline after the `\`.
 	 *
 	 * @since 7.3.0
 	 *
@@ -505,19 +506,15 @@ class WP_HTML_Style_Attribute_Processor {
 			return true;
 		}
 
-		$source  = $this->current_text ?? $this->style;
-		$written = $this->get_declaration_text( $declaration, $source );
-		$text    = $important
-			? substr( $written, 0, -1 ) . ' !important;'
+		$source = $this->current_text ?? $this->style;
+		$text   = $important
+			? substr( $this->get_declaration_text( $declaration, $source ), 0, -1 ) . ' !important;'
 			: substr( $source, $declaration['name_start'], $declaration['value_end'] - $declaration['name_start'] ) . $declaration['value_closer'] . ';';
 
-		$parsed_written = $this->parse_declaration_text( $written );
-		$value          = null === $parsed_written
-			? $this->get_serialized_value( $declaration, $source )
-			: $this->get_serialized_value( $parsed_written, $written );
+		$updated = $this->scan_declaration( WP_CSS_Token_Processor::create( $text ), $text );
 
-		$updated = $this->parse_declaration_text( $text );
-		if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, $value ) ) {
+		// The new text must read as a declaration.
+		if ( null === $updated ) {
 			return false;
 		}
 
@@ -1234,34 +1231,12 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
-	 * Checks the name, priority and value a parsed declaration has.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param array  $declaration Declaration from parse_declaration_text().
-	 * @phpstan-param Declaration $declaration
-	 * @param string $text        Declaration text.
-	 * @param string $name        Expected property name.
-	 * @param bool   $important   Expected priority.
-	 * @param string $value       Expected value as serialize_declaration() writes it.
-	 * @return bool Whether the declaration has the expected name, priority and value.
-	 */
-	private function is_declaration( array $declaration, string $text, string $name, bool $important, string $value ): bool {
-		return (
-			$declaration['name'] === $name &&
-			( null !== $declaration['important_start'] ) === $important &&
-			$this->get_serialized_value( $declaration, $text ) === $value
-		);
-	}
-
-	/**
 	 * Makes a declaration the current one after an edit.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param array  $declaration Declaration from parse_declaration_text().
+	 * @param array  $declaration Declaration from scan_declaration() over the text.
 	 * @phpstan-param Declaration $declaration
 	 * @param string $text        Declaration text.
 	 */
