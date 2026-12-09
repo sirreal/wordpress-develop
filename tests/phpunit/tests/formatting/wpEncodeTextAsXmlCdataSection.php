@@ -149,6 +149,34 @@ class Tests_Formatting_WpEncodeTextAsXmlCdataSection extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_non_string
+	 *
+	 * @param mixed $text Value that is not a string.
+	 */
+	public function test_non_string_returns_empty_string( $text ) {
+		$this->assertSame( '', wp_encode_text_as_xml_cdata_section( $text ) );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array[]
+	 */
+	public static function data_non_string() {
+		return array(
+			'null'   => array( null ),
+			'int'    => array( 1 ),
+			'float'  => array( 1.5 ),
+			'array'  => array( array( 'a' ) ),
+			'object' => array( new stdClass() ),
+			'true'   => array( true ),
+			'false'  => array( false ),
+		);
+	}
+
+	/**
 	 * Parses a CDATA section as the content of an element.
 	 *
 	 * @param string $section  CDATA section.

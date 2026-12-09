@@ -767,6 +767,26 @@ class Tests_Feed_RSS2 extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A `the_excerpt_rss` filter that returns null leaves an empty description.
+	 *
+	 * @ticket 66993
+	 */
+	public function test_excerpt_filter_returning_null() {
+		add_filter( 'the_excerpt_rss', '__return_null' );
+
+		$post_id = self::factory()->post->create( array( 'post_title' => 'Null excerpt' ) );
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$description = xml_find( $item['child'], 'description' );
+		$this->assertCount( 1, $description, 'The item should have one description.' );
+		$this->assertSame( '', $description[0]['content'] ?? '' );
+	}
+
+	/**
 	 * A tag name containing `]]>` must not end the CDATA section around it.
 	 *
 	 * @ticket 66993
