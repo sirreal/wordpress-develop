@@ -77,14 +77,16 @@ class Tests_Feed_Atom extends WP_UnitTestCase {
 
 	/**
 	 * This is a bit of a hack used to buffer feed content.
+	 *
+	 * @param string $template Optional. Feed template file in wp-includes. Default 'feed-atom.php'.
 	 */
-	private function do_atom() {
+	private function do_atom( $template = 'feed-atom.php' ) {
 		ob_start();
 		// Nasty hack! In the future it would better to leverage do_feed( 'atom' ).
 		global $post;
 		try {
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@require ABSPATH . 'wp-includes/feed-atom.php';
+			@require ABSPATH . 'wp-includes/' . $template;
 			$out = ob_get_clean();
 		} catch ( Exception $e ) {
 			$out = ob_get_clean();
@@ -294,5 +296,92 @@ class Tests_Feed_Atom extends WP_UnitTestCase {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Data provider for HTML that contains the CDATA section end, `]]>`.
+	 *
+	 * @return array[]
+	 */
+	public static function data_html_with_cdata_end() {
+		return array(
+			'end tag'                       => array( 'Nice post! </]]>' ),
+			'comment'                       => array( '<!--]]>-->' ),
+			'comment with two section ends' => array( '<!--]]>]]>-->' ),
+			'comment with extra brackets'   => array( '<!--]]]]>-->' ),
+		);
+	}
+
+	/**
+	 * A manual excerpt containing `]]>` must not end the CDATA section around it.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $excerpt Manual excerpt.
+	 */
+	public function test_excerpt_with_cdata_end( $excerpt ) {
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'CDATA excerpt',
+				'post_excerpt' => $excerpt,
+			)
+		);
+
+		$this->go_to( '/?feed=atom' );
+		$xml = xml_to_array( $this->do_atom() );
+
+		$entry = $this->find_entry_by_link( $xml, get_permalink( $post_id ) );
+
+		$summary = xml_find( $entry['child'], 'summary' );
+		$this->assertSame( $excerpt, $summary[0]['content'] );
+	}
+
+	/**
+	 * Comment text containing `]]>` must not end the CDATA section around it.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $comment_content Comment content.
+	 */
+	public function test_comment_with_cdata_end( $comment_content ) {
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$posts[0],
+				'comment_content'  => $comment_content,
+				'comment_approved' => '1',
+			)
+		);
+
+		$this->go_to( '/?feed=comments-atom' );
+		$xml = xml_to_array( $this->do_atom( 'feed-atom-comments.php' ) );
+
+		$entry = $this->find_entry_by_link( $xml, get_comment_link( $comment_id ) );
+
+		$content = xml_find( $entry['child'], 'content' );
+		$this->assertSame( get_echo( 'comment_text', array( $comment_id ) ), $content[0]['content'] );
+		$this->assertStringContainsString( ']]>', $content[0]['content'], 'The test input should keep the CDATA section end.' );
+	}
+
+	/**
+	 * Returns the entry in a parsed Atom feed with the given alternate link.
+	 *
+	 * @param array  $xml  Parsed feed from xml_to_array().
+	 * @param string $link Alternate link of the entry.
+	 * @return array Parsed entry.
+	 */
+	private function find_entry_by_link( $xml, $link ) {
+		foreach ( xml_find( $xml, 'feed', 'entry' ) as $entry ) {
+			foreach ( xml_find( $entry['child'], 'link' ) as $entry_link ) {
+				if ( 'alternate' === $entry_link['attributes']['rel'] && $link === $entry_link['attributes']['href'] ) {
+					return $entry;
+				}
+			}
+		}
+
+		$this->fail( "No feed entry links to $link." );
 	}
 }

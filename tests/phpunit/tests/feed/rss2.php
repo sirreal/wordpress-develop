@@ -90,15 +90,16 @@ class Tests_Feed_RSS2 extends WP_UnitTestCase {
 	/**
 	 * This is a bit of a hack used to buffer feed content.
 	 *
+	 * @param string $template Optional. Feed template file in wp-includes. Default 'feed-rss2.php'.
 	 * @return non-falsy-string
 	 */
-	private function do_rss2() {
+	private function do_rss2( $template = 'feed-rss2.php' ) {
 		ob_start();
 		// Nasty hack! In the future it would better to leverage do_feed( 'rss2' ).
 		global $post;
 		try {
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@require ABSPATH . 'wp-includes/feed-rss2.php';
+			@require ABSPATH . 'wp-includes/' . $template;
 			$out = ob_get_clean();
 		} catch ( Exception $e ) {
 			$out = ob_get_clean();
@@ -666,5 +667,143 @@ class Tests_Feed_RSS2 extends WP_UnitTestCase {
 		);
 
 		$this->go_to( '/?feed=rss2&withcomments=1' );
+	}
+
+	/**
+	 * Data provider for HTML that contains the CDATA section end, `]]>`.
+	 *
+	 * @return array[]
+	 */
+	public static function data_html_with_cdata_end() {
+		return array(
+			'end tag'                       => array( 'Nice post! </]]>' ),
+			'comment'                       => array( '<!--]]>-->' ),
+			'comment with two section ends' => array( '<!--]]>]]>-->' ),
+			'comment with extra brackets'   => array( '<!--]]]]>-->' ),
+		);
+	}
+
+	/**
+	 * A manual excerpt containing `]]>` must not end the CDATA section around it.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $excerpt Manual excerpt.
+	 */
+	public function test_excerpt_with_cdata_end( $excerpt ) {
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'CDATA excerpt',
+				'post_excerpt' => $excerpt,
+			)
+		);
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$description = xml_find( $item['child'], 'description' );
+		$this->assertSame( $excerpt, $description[0]['content'] );
+	}
+
+	/**
+	 * A manual excerpt containing `]]>` must not end the CDATA section around it
+	 * when the feed shows only excerpts.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $excerpt Manual excerpt.
+	 */
+	public function test_excerpt_only_feed_with_cdata_end( $excerpt ) {
+		update_option( 'rss_use_excerpt', '1' );
+
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'CDATA excerpt',
+				'post_excerpt' => $excerpt,
+			)
+		);
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$description = xml_find( $item['child'], 'description' );
+		$this->assertSame( $excerpt, $description[0]['content'], 'The description should be the excerpt.' );
+
+		$content = xml_find( $item['child'], 'content:encoded' );
+		$this->assertSame( $excerpt, $content[0]['content'], 'The content should be the excerpt.' );
+	}
+
+	/**
+	 * A tag name containing `]]>` must not end the CDATA section around it.
+	 *
+	 * @ticket 66993
+	 *
+	 * @covers ::get_the_category_rss
+	 */
+	public function test_tag_with_cdata_end() {
+		$post_id = self::factory()->post->create( array( 'post_title' => 'CDATA tag' ) );
+		wp_set_post_tags( $post_id, 'news ]]> x' );
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$categories = array_column( xml_find( $item['child'], 'category' ), 'content' );
+		$this->assertContains( 'news ]]> x', $categories );
+	}
+
+	/**
+	 * Comment text containing `]]>` must not end the CDATA section around it.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $comment_content Comment content.
+	 */
+	public function test_comment_with_cdata_end( $comment_content ) {
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$posts[0],
+				'comment_content'  => $comment_content,
+				'comment_approved' => '1',
+			)
+		);
+
+		$this->go_to( 'comments/feed/' );
+		$xml = xml_to_array( $this->do_rss2( 'feed-rss2-comments.php' ) );
+
+		$item = $this->find_item_by_link( $xml, get_comment_link( $comment_id ) );
+
+		$content = xml_find( $item['child'], 'content:encoded' );
+		$this->assertSame( get_echo( 'comment_text', array( $comment_id ) ), $content[0]['content'] );
+		$this->assertStringContainsString( ']]>', $content[0]['content'], 'The test input should keep the CDATA section end.' );
+	}
+
+	/**
+	 * Returns the item in a parsed RSS2 feed with the given link.
+	 *
+	 * @param array  $xml  Parsed feed from xml_to_array().
+	 * @param string $link Link of the item.
+	 * @return array Parsed item.
+	 */
+	private function find_item_by_link( $xml, $link ) {
+		foreach ( xml_find( $xml, 'rss', 'channel', 'item' ) as $item ) {
+			$item_link = xml_find( $item['child'], 'link' );
+			if ( $link === $item_link[0]['content'] ) {
+				return $item;
+			}
+		}
+
+		$this->fail( "No feed item links to $link." );
 	}
 }
