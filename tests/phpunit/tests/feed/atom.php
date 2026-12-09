@@ -367,6 +367,53 @@ class Tests_Feed_Atom extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Post content with a character XML forbids must not make the feed not well-formed.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_content_with_forbidden_character() {
+		// KSES removes U+000C on save; users with `unfiltered_html` save it unchanged.
+		kses_remove_filters();
+
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'Forbidden character content',
+				'post_content' => "Form\u{000C}feed",
+			)
+		);
+
+		$this->go_to( '/?feed=atom' );
+		$xml = xml_to_array( $this->do_atom() );
+
+		$entry = $this->find_entry_by_link( $xml, get_permalink( $post_id ) );
+
+		$content = xml_find( $entry['child'], 'content' );
+		$this->assertStringContainsString( "Form\u{FFFD}feed", $content[0]['content'] );
+	}
+
+	/**
+	 * A post title with a character XML forbids must not make the feed not well-formed.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_title_with_forbidden_character() {
+		// KSES removes U+000C on save; users with `unfiltered_html` save it unchanged.
+		kses_remove_filters();
+
+		$post_id = self::factory()->post->create( array( 'post_title' => "Form\u{000C}feed" ) );
+
+		$this->go_to( '/?feed=atom' );
+		$xml = xml_to_array( $this->do_atom() );
+
+		$entry = $this->find_entry_by_link( $xml, get_permalink( $post_id ) );
+
+		$title = xml_find( $entry['child'], 'title' );
+		$this->assertSame( "Form\u{FFFD}feed", $title[0]['content'] );
+	}
+
+	/**
 	 * Returns the entry in a parsed Atom feed with the given alternate link.
 	 *
 	 * @param array  $xml  Parsed feed from xml_to_array().

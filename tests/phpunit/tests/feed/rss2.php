@@ -835,6 +835,123 @@ class Tests_Feed_RSS2 extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Post content with a character XML forbids must not make the feed not well-formed.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_content_with_forbidden_character() {
+		// KSES removes U+000C on save; users with `unfiltered_html` save it unchanged.
+		kses_remove_filters();
+
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'Forbidden character content',
+				'post_content' => "Form\u{000C}feed",
+			)
+		);
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$content = xml_find( $item['child'], 'content:encoded' );
+		$this->assertStringContainsString( "Form\u{FFFD}feed", $content[0]['content'] );
+	}
+
+	/**
+	 * An author display name with a character XML forbids must not make the feed not well-formed.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_author_with_forbidden_character() {
+		global $wpdb;
+
+		$user_id = self::factory()->user->create( array( 'role' => 'author' ) );
+		// wp_insert_user() removes U+000C from display names, but the users table can hold it.
+		$wpdb->update( $wpdb->users, array( 'display_name' => "Form\u{000C}feed" ), array( 'ID' => $user_id ) );
+		clean_user_cache( $user_id );
+
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'  => 'Forbidden character author',
+				'post_author' => $user_id,
+			)
+		);
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
+
+		$creator = xml_find( $item['child'], 'dc:creator' );
+		$this->assertSame( "Form\u{FFFD}feed", $creator[0]['content'] );
+	}
+
+	/**
+	 * Comment text with a character XML forbids must not make the feed not well-formed.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_comment_with_forbidden_character() {
+		// wp_insert_comment() saves the content without the `pre_comment_content` filters.
+		$comment_id = self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$posts[0],
+				'comment_content'  => "Form\u{000C}feed",
+				'comment_approved' => '1',
+			)
+		);
+
+		$this->go_to( 'comments/feed/' );
+		$xml = xml_to_array( $this->do_rss2( 'feed-rss2-comments.php' ) );
+
+		$item = $this->find_item_by_link( $xml, get_comment_link( $comment_id ) );
+
+		$description = xml_find( $item['child'], 'description' );
+		$this->assertSame( "Form\u{FFFD}feed", $description[0]['content'] );
+
+		$content = xml_find( $item['child'], 'content:encoded' );
+		$this->assertStringContainsString( "Form\u{FFFD}feed", $content[0]['content'] );
+	}
+
+	/**
+	 * A comment author with a character XML forbids must not break the `dc:creator` element.
+	 *
+	 * The item `<title>` also prints the comment author, outside a CDATA section,
+	 * so the whole feed is not well-formed. This test parses only the `dc:creator`
+	 * elements.
+	 *
+	 * @ticket 66993
+	 * @ticket 19998
+	 */
+	public function test_comment_author_with_forbidden_character() {
+		// wp_insert_comment() saves the author without the `pre_comment_author_name` filters.
+		self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => self::$posts[0],
+				'comment_author'   => "Form\u{000C}feed",
+				'comment_approved' => '1',
+			)
+		);
+
+		$this->go_to( 'comments/feed/' );
+		$feed = $this->do_rss2( 'feed-rss2-comments.php' );
+
+		preg_match_all( '~<dc:creator>.*?</dc:creator>~s', $feed, $elements );
+		$creators = array();
+		foreach ( $elements[0] as $element ) {
+			$creator    = xml_to_array( $element );
+			$creators[] = $creator[0]['content'];
+		}
+
+		$this->assertContains( "Form\u{FFFD}feed", $creators );
+	}
+
+	/**
 	 * Returns the item in a parsed RSS2 feed with the given link.
 	 *
 	 * @param array  $xml  Parsed feed from xml_to_array().
