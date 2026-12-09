@@ -735,10 +735,35 @@ class Tests_Feed_RSS2 extends WP_UnitTestCase {
 		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
 
 		$description = xml_find( $item['child'], 'description' );
-		$this->assertSame( $excerpt, $description[0]['content'], 'The description should be the excerpt.' );
+		$this->assertSame( $excerpt, $description[0]['content'] );
+	}
+
+	/**
+	 * A manual excerpt containing `]]>` must not end the CDATA section around it
+	 * when the feed shows it as the content of a post with no content.
+	 *
+	 * @ticket 66993
+	 *
+	 * @dataProvider data_html_with_cdata_end
+	 *
+	 * @param string $excerpt Manual excerpt.
+	 */
+	public function test_excerpt_as_content_with_cdata_end( $excerpt ) {
+		$post_id = self::factory()->post->create(
+			array(
+				'post_title'   => 'CDATA excerpt',
+				'post_content' => '',
+				'post_excerpt' => $excerpt,
+			)
+		);
+
+		$this->go_to( '/?feed=rss2' );
+		$xml = xml_to_array( $this->do_rss2() );
+
+		$item = $this->find_item_by_link( $xml, get_permalink( $post_id ) );
 
 		$content = xml_find( $item['child'], 'content:encoded' );
-		$this->assertSame( $excerpt, $content[0]['content'], 'The content should be the excerpt.' );
+		$this->assertSame( $excerpt, $content[0]['content'] );
 	}
 
 	/**
