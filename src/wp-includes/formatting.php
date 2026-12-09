@@ -4954,9 +4954,14 @@ EOF;
  * @link https://www.w3.org/TR/xml/#sec-cdata-sect
  *
  * @param string $text Text in the site charset.
- * @return string A complete `<![CDATA[…]]>` section.
+ * @return string A complete `<![CDATA[…]]>` section, or an empty string when `$text` is not a string.
  */
-function wp_encode_text_as_xml_cdata_section( string $text ): string {
+function wp_encode_text_as_xml_cdata_section( $text ): string {
+	// Only strings are encoded; other values produce no output.
+	if ( ! is_string( $text ) ) {
+		return '';
+	}
+
 	if ( is_utf8_charset() ) {
 		$text = wp_scrub_utf8( $text );
 		// XML 1.0 forbids C0 controls other than tab, LF and CR, and U+FFFE and U+FFFF.
