@@ -351,11 +351,13 @@ Setting `a` to `x` gives:
 a: x; width: ((((…; c: d
 ```
 
-The first `append_declaration()` reads the style after the cursor to its end,
-keeping no tokens. When that text opens more than `MAX_NESTING_DEPTH` blocks,
-it and every later append return `false` and append nothing; the processor
-stops when the cursor or `get_updated_style()` reaches the text. An append that
-returns `true` is in the output.
+When the style after the cursor is longer than `MAX_NESTING_DEPTH` bytes, the
+first `append_declaration()` reads it to its end, keeping no tokens. A shorter
+text is not read, since each block it opens takes at least one byte. When the
+text opens more than `MAX_NESTING_DEPTH` blocks, the append and every later one
+return `false` and append nothing; the processor stops when the cursor or
+`get_updated_style()` reaches the text. An append that returns `true` is in the
+output.
 
 A consumer that must not pass on text the processor did not read checks
 `get_last_error()` after `get_updated_style()`.
