@@ -726,6 +726,68 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::set_important
+	 * @covers ::get_updated_style
+	 *
+	 * @dataProvider data_values_ending_in_a_backslash
+	 *
+	 * @param string $style    Style whose first declaration's value ends in a `\`.
+	 * @param string $expected Updated style text.
+	 */
+	public function test_set_important_keeps_a_value_that_ends_in_a_backslash( string $style, string $expected ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$value = WP_CSS_Token_Serializer::serialize( $processor->get_value_tokens() );
+		$this->assertTrue( $processor->set_important( ! $processor->is_important() ) );
+		$this->assertSame( $expected, $processor->get_updated_style() );
+
+		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$this->assertTrue( $reread->next_declaration() );
+		$this->assertSame( $value, WP_CSS_Token_Serializer::serialize( $reread->get_value_tokens() ), 'Expected the same value.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * A `\` before a newline is a delim, and the newline keeps it from
+	 * escaping the text after it. A `\` at the end of the style escapes
+	 * nothing and reads as U+FFFD, except in a string, where it is dropped.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function data_values_ending_in_a_backslash(): array {
+		return array(
+			'escape at the end of the style'        => array( 'a: b\\', "a: b\u{FFFD} !important;" ),
+			'escape at the end of an open block'    => array( 'a: f(b\\', "a: f(b\u{FFFD}) !important;" ),
+			'escape at the end of a string'         => array( 'a: "b\\', 'a: "b" !important;' ),
+			'escaped backslash at the end'          => array( 'a: b\\\\', 'a: b\\\\ !important;' ),
+			'backslash and LF at the end'           => array( "a: b\\\n", "a: b\\\n !important;" ),
+			'backslash before LF'                   => array( "a: b\\\n; c: d", "a: b\\\n !important; c: d;" ),
+			'backslash before CR'                   => array( "a: b\\\r; c: d", "a: b\\\r !important; c: d;" ),
+			'backslash before CR LF'                => array( "a: b\\\r\n; c: d", "a: b\\\r !important; c: d;" ),
+			'backslash before FF'                   => array( "a: b\\\f; c: d", "a: b\\\f !important; c: d;" ),
+			'backslash before LF, priority removed' => array( "a: b\\\n!important; c: d", "a: b\\\n; c: d;" ),
+		);
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::set_important
+	 * @covers ::get_updated_style
+	 */
+	public function test_set_important_adds_the_priority_to_an_empty_value() {
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color:; width: 1px' );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertTrue( $processor->set_important( true ) );
+		$this->assertSame( 'color: !important; width: 1px;', $processor->get_updated_style() );
+	}
+
+	/**
 	 * @covers ::set_important
 	 */
 	public function test_set_important_returns_false_without_current_declaration() {
