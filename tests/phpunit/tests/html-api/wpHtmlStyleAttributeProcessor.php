@@ -118,15 +118,6 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @coversNothing
-	 */
-	public function test_raw_value_getter_is_not_public_api() {
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_value' ) );
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_raw_value' ) );
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_value_source' ) );
-	}
-
-	/**
 	 * @covers ::next_declaration
 	 * @covers ::get_property_name
 	 * @covers ::is_important

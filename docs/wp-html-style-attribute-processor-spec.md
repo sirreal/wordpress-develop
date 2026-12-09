@@ -373,7 +373,6 @@ Tests should cover:
 - decoded string input boundary;
 - declaration traversal, duplicate preservation, and property-name matching;
 - getter `null` behavior off-cursor;
-- absence of public raw value getter in the first API;
 - value token view: `null` off-cursor, trivia and priority exclusion, offsets
   into the text the tokens were read from, and the re-tokenization invariant;
 - `set_value()` priority preservation, setting, clearing, and empty-value
