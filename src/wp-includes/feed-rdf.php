@@ -75,15 +75,15 @@ while ( have_posts() ) :
 	<title><?php the_title_rss(); ?></title>
 	<link><?php the_permalink_rss(); ?></link>
 
-	<dc:creator><![CDATA[<?php the_author(); ?>]]></dc:creator>
+	<dc:creator><?php echo wp_encode_text_as_xml_cdata_section( get_the_author() ); ?></dc:creator>
 	<dc:date><?php echo mysql2date( 'Y-m-d\TH:i:s\Z', $post->post_date_gmt, false ); ?></dc:date>
 	<?php the_category_rss( 'rdf' ); ?>
 
 	<?php if ( get_option( 'rss_use_excerpt' ) ) : ?>
-		<description><![CDATA[<?php the_excerpt_rss(); ?>]]></description>
+		<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 	<?php else : ?>
-		<description><![CDATA[<?php the_excerpt_rss(); ?>]]></description>
-		<content:encoded><![CDATA[<?php the_content_feed( 'rdf' ); ?>]]></content:encoded>
+		<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
+		<content:encoded><?php echo wp_encode_text_as_xml_cdata_section( get_the_content_feed( 'rdf' ) ); ?></content:encoded>
 	<?php endif; ?>
 
 	<?php

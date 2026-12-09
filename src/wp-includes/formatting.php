@@ -4926,6 +4926,55 @@ EOF;
 }
 
 /**
+ * Encodes text as an XML CDATA section, for printing as element content.
+ *
+ * Parsing the returned section yields the input text, except:
+ *
+ *  - On UTF-8 sites, invalid byte sequences become U+FFFD.
+ *  - Characters XML 1.0 forbids (C0 controls other than tab, LF and CR;
+ *    U+FFFE; U+FFFF) become U+FFFD, or `?` when the site charset is not UTF-8.
+ *  - XML parsers normalize CR and CRLF to LF.
+ *
+ * A CDATA section ends at the first `]]>`, so each `]]>` in the text is split
+ * across two CDATA sections, which an XML parser joins.
+ *
+ * The containing element decides how readers interpret the text, for example
+ * as HTML in `content:encoded` or as plain text in `category`. Pass text in
+ * the form that element expects. CDATA sections are not allowed in attribute
+ * values, comments, or processing instructions.
+ *
+ * Example:
+ *
+ *     echo wp_encode_text_as_xml_cdata_section( 'a ]]> b' );
+ *     // Outputs: <![CDATA[a ]]]]><![CDATA[> b]]>
+ *
+ * @since 7.3.0
+ *
+ * @link https://www.w3.org/TR/xml/#charsets
+ * @link https://www.w3.org/TR/xml/#sec-cdata-sect
+ *
+ * @param string $text Text in the site charset.
+ * @return string A complete `<![CDATA[…]]>` section, or an empty string when `$text` is not a string.
+ */
+function wp_encode_text_as_xml_cdata_section( $text ): string {
+	// Only strings are encoded; other values produce no output.
+	if ( ! is_string( $text ) ) {
+		return '';
+	}
+
+	if ( is_utf8_charset() ) {
+		$text = wp_scrub_utf8( $text );
+		// XML 1.0 forbids C0 controls other than tab, LF and CR, and U+FFFE and U+FFFF.
+		$text = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]|\xEF\xBF[\xBE\xBF]/', "\u{FFFD}", $text );
+	} else {
+		// XML 1.0 forbids C0 controls other than tab, LF and CR.
+		$text = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '?', $text );
+	}
+
+	return '<![CDATA[' . str_replace( ']]>', ']]]]><![CDATA[>', $text ) . ']]>';
+}
+
+/**
  * Escapes an HTML tag name.
  *
  * @since 2.5.0
