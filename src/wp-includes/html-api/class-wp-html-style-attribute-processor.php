@@ -80,9 +80,22 @@
  * set_value() keeps the declaration where it is, so a later shorthand still
  * overrides it.
  *
+ * ## Updated style
+ *
+ * Without edits, get_updated_style() returns the style unchanged. After an
+ * edit, it returns the declarations CSS keeps, each ending in `;`, separated
+ * by one space. Text CSS ignores, and comments and whitespace between
+ * declarations, are left out.
+ *
+ * The processor reads the style once, forward, and keeps only the current
+ * declaration. Its memory grows with the output and the appended
+ * declarations, not with the number of declarations it reads.
+ *
  * @since 7.3.0
  *
  * @see WP_CSS_Builder
+ *
+ * @phpstan-type Declaration array{name:string, name_start:int, value_start:int, value_end:int, important_start:int|null, important_end:int|null, after:int, text_end:int, closer:string|null, value_closer:string, semicolon:bool}
  */
 class WP_HTML_Style_Attribute_Processor {
 	/**
@@ -125,6 +138,27 @@ class WP_HTML_Style_Attribute_Processor {
 	);
 
 	/**
+	 * Most blocks the processor reads open at once.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @var int
+	 */
+	const MAX_NESTING_DEPTH = 10000;
+
+	/**
+	 * Indicates that the style opens more than MAX_NESTING_DEPTH blocks at
+	 * once, and the processor has stopped.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_HTML_Style_Attribute_Processor::get_last_error()
+	 *
+	 * @var string
+	 */
+	const ERROR_EXCEEDED_MAX_NESTING_DEPTH = 'exceeded-max-nesting-depth';
+
+	/**
 	 * Decoded style attribute value.
 	 *
 	 * @since 7.3.0
@@ -135,83 +169,82 @@ class WP_HTML_Style_Attribute_Processor {
 	private $style;
 
 	/**
-	 * Parsed declarations, packed with `pack( 'V8', ... )`.
-	 *
-	 * A declaration is eight byte offsets into the style text, in this order:
-	 * name start, name end, start, after, value start, value end,
-	 * `!important` start and `!important` end. The offsets of the second
-	 * declaration in this style are:
-	 *
-	 *     color: red;  width: 1px !important;  top: 0
-	 *                  ╰───╯                      name start to name end
-	 *                  ╰────────────────────╯     start to after
-	 *                         ╰─╯                 value start to value end
-	 *                             ╰────────╯      !important start to end
-	 *
-	 * Both `!important` offsets are 0 when the declaration has no priority.
+	 * Tokenizer over the style, positioned after the current declaration.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @see WP_HTML_Style_Attribute_Processor::get_declaration()
+	 * @var WP_CSS_Token_Processor
+	 */
+	private $scanner;
+
+	/**
+	 * Byte offset in the style where the scanner reads next.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var int
+	 */
+	private $cursor_at = 0;
+
+	/**
+	 * Current declaration, or null when the cursor is not on a declaration.
+	 *
+	 * The offsets index the style, or the current declaration's text after
+	 * an edit.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @see WP_HTML_Style_Attribute_Processor::scan_declaration()
+	 *
+	 * @var array|null
+	 * @phpstan-var Declaration|null
+	 */
+	private $current = null;
+
+	/**
+	 * Text of the current declaration after an edit, or null when its offsets
+	 * index the style.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var string|null
+	 */
+	private $current_text = null;
+
+	/**
+	 * Updated style text of the declarations before the current one, or null
+	 * when nothing has been edited.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var string|null
+	 */
+	private $output = null;
+
+	/**
+	 * Why the processor stopped, or null when it has not.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var string|null
+	 */
+	private $last_error = null;
+
+	/**
+	 * Appended declarations, separated by a space.
+	 *
+	 * @since 7.3.0
+	 * @ignore
 	 *
 	 * @var string
 	 */
-	private $declarations = '';
-
-	/**
-	 * Number of parsed declarations.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @var int
-	 */
-	private $declaration_count = 0;
-
-	/**
-	 * Byte offset of the whitespace token that ends the style, or null when
-	 * the last token is of another type.
-	 *
-	 * In `color: red; ` it is 11. In `content: "a ` the last space is part of
-	 * an unterminated string token, so it is null.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @var int|null
-	 */
-	private $trailing_whitespace_start = null;
-
-	/**
-	 * Whether the style attribute value has been parsed.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @var bool
-	 */
-	private $parsed = false;
-
-	/**
-	 * Index of the current declaration, or -1 before the first declaration.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @var int
-	 */
-	private $current_declaration = -1;
-
-	/**
-	 * Whether the current declaration was removed and no new declaration has been selected.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @var bool
-	 */
-	private $current_declaration_removed = false;
+	private $appended = '';
 
 	/**
 	 * Constructor.
@@ -231,7 +264,8 @@ class WP_HTML_Style_Attribute_Processor {
 			throw new TypeError( __METHOD__ . '(): Argument #1 ($decoded_css_text) must be of type string|true|null' );
 		}
 
-		$this->style = $decoded_css_text;
+		$this->style   = $decoded_css_text;
+		$this->scanner = WP_CSS_Token_Processor::create( $decoded_css_text );
 	}
 
 	/**
@@ -240,27 +274,48 @@ class WP_HTML_Style_Attribute_Processor {
 	 * When a property name is provided, normal CSS properties are matched
 	 * ASCII-case-insensitively while custom properties are matched exactly.
 	 *
+	 * The cursor reads the style passed to the constructor. It does not visit
+	 * declarations added by append_declaration().
+	 *
+	 * When the style opens more than MAX_NESTING_DEPTH blocks at once, the
+	 * processor stops: this and every later call return false, and
+	 * get_last_error() returns ERROR_EXCEEDED_MAX_NESTING_DEPTH.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param string|null $property_name Optional declaration property name to match.
 	 * @return bool Whether a matching declaration was found.
 	 */
 	public function next_declaration( ?string $property_name = null ): bool {
-		$this->ensure_parsed();
+		if ( null !== $this->last_error ) {
+			return false;
+		}
 
-		for ( $i = $this->current_declaration + 1; $i < $this->declaration_count; $i++ ) {
+		if ( null !== $this->current ) {
+			if ( null !== $this->output ) {
+				self::join( $this->output, $this->get_declaration_text( $this->current, $this->current_text ?? $this->style ) );
+			}
+			$this->current      = null;
+			$this->current_text = null;
+		}
+
+		while ( null !== ( $declaration = $this->scan_declaration( $this->scanner, $this->style ) ) ) {
+			$this->cursor_at = $declaration['after'];
+
 			if (
 				null === $property_name ||
-				$this->matches_property_name( $this->get_declaration_name( $i ), $property_name )
+				$this->matches_property_name( $declaration['name'], $property_name )
 			) {
-				$this->current_declaration         = $i;
-				$this->current_declaration_removed = false;
+				$this->current = $declaration;
 				return true;
+			}
+
+			if ( null !== $this->output ) {
+				self::join( $this->output, $this->get_declaration_text( $declaration, $this->style ) );
 			}
 		}
 
-		$this->current_declaration         = $this->declaration_count;
-		$this->current_declaration_removed = false;
+		$this->cursor_at = strlen( $this->style );
 		return false;
 	}
 
@@ -272,8 +327,7 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return string|null Property name, or null when not on a declaration.
 	 */
 	public function get_property_name(): ?string {
-		$declaration = $this->get_current_declaration();
-		return null === $declaration ? null : $declaration['name'];
+		return null === $this->current ? null : $this->current['name'];
 	}
 
 	/**
@@ -285,8 +339,7 @@ class WP_HTML_Style_Attribute_Processor {
 	 *                   or null when not on a declaration.
 	 */
 	public function is_important(): ?bool {
-		$declaration = $this->get_current_declaration();
-		return null === $declaration ? null : $declaration['important'];
+		return null === $this->current ? null : null !== $this->current['important_start'];
 	}
 
 	/**
@@ -301,12 +354,22 @@ class WP_HTML_Style_Attribute_Processor {
 	 *             ╰───┬───╯
 	 *     The value tokens are `red`, a whitespace token and `blue`.
 	 *
-	 * The generator reads the style text and the value's byte range as they
-	 * are when this method is called, and token offsets index that text: the
-	 * text {@see WP_HTML_Style_Attribute_Processor::get_updated_style()}
-	 * returns at the call. A change made after the call does not change the
-	 * tokens the generator yields. To read the value after a change, call
-	 * this method again.
+	 * Token offsets index the text the tokens are read from. That is the
+	 * text passed to the constructor, or, after set_value() or
+	 * set_important() changes the current declaration, the declaration's
+	 * new text as serialize_declaration() would start it:
+	 *
+	 *     $styles = new WP_HTML_Style_Attribute_Processor( 'color: red; width: 1px' );
+	 *     $styles->next_declaration();
+	 *     $styles->set_value( 'blue' );
+	 *     // The token `blue` starts at byte 7 of `color: blue;`.
+	 *     $styles->next_declaration();
+	 *     // The token `1px` starts at byte 19 of the constructor's text.
+	 *
+	 * The generator reads the text the current declaration has when this
+	 * method is called. A change made after the call does not change the
+	 * tokens it yields. To read the value after a change, call this method
+	 * again.
 	 *
 	 * Each token is created when the generator reaches it, so reading a value
 	 * one token at a time keeps one token in memory. To read the tokens more
@@ -331,12 +394,11 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return Generator<int, WP_CSS_Token, mixed, void>|null Value tokens, or null when not on a declaration.
 	 */
 	public function get_value_tokens(): ?Generator {
-		$declaration = $this->get_current_declaration();
-		if ( null === $declaration ) {
+		if ( null === $this->current ) {
 			return null;
 		}
 
-		return self::generate_tokens( $this->style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] );
+		return $this->generate_value_tokens( $this->current, $this->current_text ?? $this->style );
 	}
 
 	/**
@@ -368,12 +430,11 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return string|null Value text, or null when not on a declaration.
 	 */
 	public function get_value(): ?string {
-		$tokens = $this->get_value_tokens();
-		if ( null === $tokens ) {
+		if ( null === $this->current ) {
 			return null;
 		}
 
-		return WP_CSS_Token_Serializer::serialize( $tokens );
+		return $this->get_serialized_value( $this->current, $this->current_text ?? $this->style );
 	}
 
 	/**
@@ -392,16 +453,11 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return string|null Declaration text, or null when not on a declaration.
 	 */
 	public function serialize_declaration(): ?string {
-		$declaration = $this->get_current_declaration();
-		if ( null === $declaration ) {
+		if ( null === $this->current ) {
 			return null;
 		}
 
-		return $this->format_declaration(
-			WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ),
-			WP_CSS_Token_Serializer::serialize( $this->get_value_tokens() ),
-			$declaration['important']
-		);
+		return $this->serialize_declaration_from_tokens( $this->current, $this->current_text ?? $this->style );
 	}
 
 	/**
@@ -419,35 +475,25 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @return bool Whether the current declaration was updated.
 	 */
 	public function set_value( string $value, ?bool $important = null ): bool {
-		$declaration = $this->get_current_declaration();
-		if ( null === $declaration ) {
+		$declaration = $this->current;
+		if ( null === $declaration || ! $this->is_valid_declaration_value( $value ) ) {
 			return false;
 		}
 
-		if ( ! $this->is_valid_declaration_value( $value ) ) {
+		$is_important = $important ?? ( null !== $declaration['important_start'] );
+		$serialized   = $this->serialize_value( $value );
+		$text         = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ), $serialized, $is_important );
+		$updated      = $this->parse_declaration_text( $text );
+		if (
+			null === $updated ||
+			$updated['name'] !== $declaration['name'] ||
+			( null !== $updated['important_start'] ) !== $is_important ||
+			self::get_value_text( $updated, $text ) !== $serialized
+		) {
 			return false;
 		}
 
-		$is_important = null === $important ? $declaration['important'] : $important;
-		$text         = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ), $this->serialize_value( $value ), $is_important );
-		$parsed_value = $this->get_parsed_declaration_value( $text );
-		if ( null === $parsed_value ) {
-			return false;
-		}
-
-		$updated = $this->verify_current_declaration_replacement(
-			$declaration,
-			$declaration['start'],
-			$declaration['after'] - $declaration['start'],
-			$text,
-			$is_important,
-			$parsed_value
-		);
-		if ( null === $updated ) {
-			return false;
-		}
-
-		$this->apply_update( $updated, $this->current_declaration );
+		$this->replace_current_declaration( $updated, $text );
 
 		return true;
 	}
@@ -455,72 +501,49 @@ class WP_HTML_Style_Attribute_Processor {
 	/**
 	 * Sets the !important priority of the current declaration.
 	 *
+	 * Adding the priority writes ` !important` after the value. Removing it
+	 * ends the declaration after its value. When that text would read as a
+	 * different value, the declaration is written as serialize_declaration()
+	 * writes it. On a declaration, the call always succeeds.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param bool $important Whether the declaration should be important.
 	 * @return bool Whether the current declaration priority is set as requested.
 	 */
 	public function set_important( bool $important ): bool {
-		$declaration = $this->get_current_declaration();
+		$declaration = $this->current;
 		if ( null === $declaration ) {
 			return false;
 		}
 
-		if ( $important === $declaration['important'] ) {
+		$is_important = null !== $declaration['important_start'];
+		if ( $is_important === $important ) {
 			return true;
 		}
 
-		if ( $important ) {
-			if ( $declaration['value_start'] >= $declaration['value_end'] ) {
+		$source  = $this->current_text ?? $this->style;
+		$written = $this->get_declaration_text( $declaration, $source );
+		$text    = $important
+			? substr( $written, 0, -1 ) . ' !important;'
+			: substr( $source, $declaration['name_start'], $declaration['value_end'] - $declaration['name_start'] ) . $declaration['value_closer'] . ';';
+
+		$parsed_written = $this->parse_declaration_text( $written );
+		$value          = null === $parsed_written
+			? $this->get_serialized_value( $declaration, $source )
+			: $this->get_serialized_value( $parsed_written, $written );
+
+		$updated = $this->parse_declaration_text( $text );
+		if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, $value ) ) {
+			// When the edited text reads differently, the declaration is written from its tokens.
+			$text    = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ), $this->get_serialized_value( $declaration, $source ), $important );
+			$updated = $this->parse_declaration_text( $text );
+			if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, null ) ) {
 				return false;
 			}
-
-			$insert_text = ' !important';
-			$updated     = $this->verify_current_declaration_replacement(
-				$declaration,
-				$declaration['value_end'],
-				0,
-				$insert_text,
-				true
-			);
-			if ( null === $updated ) {
-				$eof_repair    = strlen( $this->style ) === $declaration['after']
-					? $this->get_eof_repair( $declaration['after'] )
-					: null;
-				$current_value = substr( $this->style, $declaration['value_start'], $declaration['after'] - $declaration['value_start'] );
-
-				if ( null === $eof_repair || '' === $eof_repair ) {
-					return false;
-				}
-
-				$updated = $this->verify_current_declaration_replacement(
-					$declaration,
-					$declaration['after'],
-					0,
-					$eof_repair . $insert_text,
-					true,
-					trim( $current_value . $eof_repair, self::WHITESPACE )
-				);
-			}
-		} else {
-			if ( null === $declaration['important_start'] || null === $declaration['important_end'] ) {
-				return false;
-			}
-
-			$updated = $this->verify_current_declaration_replacement(
-				$declaration,
-				$declaration['important_start'],
-				$declaration['important_end'] - $declaration['important_start'],
-				'',
-				false
-			);
 		}
 
-		if ( null === $updated ) {
-			return false;
-		}
-
-		$this->apply_update( $updated, $this->current_declaration );
+		$this->replace_current_declaration( $updated, $text );
 
 		return true;
 	}
@@ -531,31 +554,18 @@ class WP_HTML_Style_Attribute_Processor {
 	 * Only the current declaration is removed. Other declarations with the same
 	 * property name remain in place.
 	 *
-	 * Each call parses the whole style text again, so removing most of the
-	 * declarations of a long style one at a time is slow. To keep some
-	 * declarations, join the {@see WP_HTML_Style_Attribute_Processor::serialize_declaration()}
-	 * output of the ones to keep instead.
-	 *
 	 * @since 7.3.0
 	 *
 	 * @return bool Whether the current declaration was removed.
 	 */
 	public function remove_declaration(): bool {
-		$declaration = $this->get_current_declaration();
-		if ( null === $declaration ) {
+		if ( null === $this->current ) {
 			return false;
 		}
 
-		$remove_start = $this->get_offset_before_preceding_whitespace( $declaration['start'] );
-		$remove_end   = $this->get_offset_after_following_whitespace( $declaration['after'] );
-		$replacement  = ( $remove_start > 0 && $remove_end < strlen( $this->style ) ) ? ' ' : '';
-
-		$updated = $this->verify_declaration_removal( $this->current_declaration, $remove_start, $remove_end - $remove_start, $replacement );
-		if ( null === $updated ) {
-			return false;
-		}
-
-		$this->apply_update( $updated, $this->current_declaration - 1, true );
+		$this->start_output();
+		$this->current      = null;
+		$this->current_text = null;
 
 		return true;
 	}
@@ -568,6 +578,9 @@ class WP_HTML_Style_Attribute_Processor {
 	 * writes it: the name is escaped as an identifier and the value is
 	 * written from its tokens.
 	 *
+	 * The cursor does not visit appended declarations. To read them, create
+	 * a processor for the text get_updated_style() returns.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param string $property_name CSS property name.
@@ -577,6 +590,7 @@ class WP_HTML_Style_Attribute_Processor {
 	 */
 	public function append_declaration( string $property_name, string $value, bool $important = false ): bool {
 		if (
+			null !== $this->last_error ||
 			'' === trim( $value, self::WHITESPACE ) ||
 			! $this->is_valid_property_name( $property_name ) ||
 			! $this->is_valid_declaration_value( $value )
@@ -584,38 +598,21 @@ class WP_HTML_Style_Attribute_Processor {
 			return false;
 		}
 
-		$this->ensure_parsed();
-
-		$old_declaration_count = $this->declaration_count;
-		$insert_at             = $this->get_append_offset();
-		$eof_repair            = $this->get_eof_repair( $insert_at );
-		if ( null === $eof_repair ) {
+		$name       = $this->is_custom_property_name( $property_name ) ? $property_name : strtolower( $property_name );
+		$serialized = $this->serialize_value( $value );
+		$text       = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $name ), $serialized, $important );
+		$parsed     = $this->parse_declaration_text( $text );
+		if (
+			null === $parsed ||
+			$parsed['name'] !== $name ||
+			( null !== $parsed['important_start'] ) !== $important ||
+			self::get_value_text( $parsed, $text ) !== $serialized
+		) {
 			return false;
 		}
 
-		$separator        = $this->get_append_separator( $insert_at );
-		$name             = $this->is_custom_property_name( $property_name ) ? $property_name : strtolower( $property_name );
-		$declaration_text = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $name ), $this->serialize_value( $value ), $important );
-		$parsed_value     = $this->get_parsed_declaration_value( $declaration_text );
-		if ( null === $parsed_value ) {
-			return false;
-		}
-
-		$updated = $this->verify_append( $insert_at, $eof_repair, $separator, $declaration_text, $old_declaration_count, $name, $parsed_value, $important );
-		if ( null === $updated ) {
-			return false;
-		}
-
-		$append_after_exhausted_cursor = $this->current_declaration >= $old_declaration_count;
-		$current_after_append          = $append_after_exhausted_cursor
-			? $old_declaration_count - 1
-			: $this->current_declaration;
-
-		$this->apply_update(
-			$updated,
-			$current_after_append,
-			$this->current_declaration_removed || $append_after_exhausted_cursor
-		);
+		$this->start_output();
+		self::join( $this->appended, $text );
 
 		return true;
 	}
@@ -623,19 +620,101 @@ class WP_HTML_Style_Attribute_Processor {
 	/**
 	 * Returns the updated decoded CSS text value for the style attribute.
 	 *
+	 * Without edits, this is the text passed to the constructor. After an
+	 * edit, the style is written as a CSSOM declaration block: each
+	 * declaration CSS reads, in order, separated by one space and ending in
+	 * `;`. Text CSS ignores, comments and whitespace between declarations
+	 * are left out:
+	 *
+	 *     /* a *\/ color: red /* b *\/ ;  }x;  width: 1px
+	 *     Removing `color` gives `width: 1px;`.
+	 *
+	 * A declaration that was not edited keeps its text from the name to the
+	 * end of the value or priority, comments inside the value included. At
+	 * the end of the style, the strings, comments, URLs and blocks left open
+	 * are closed, and a `\` that ends a string is dropped:
+	 *
+	 *     --a: f(x /* c
+	 *     Appending `e: f` gives `--a: f(x /* c*\/); e: f;`.
+	 *
+	 * A declaration that ends in an escape at the end of the style, such as
+	 * `width: 1px\`, is written as serialize_declaration() writes it. An
+	 * edited or appended declaration is written as serialize_declaration()
+	 * writes it, except that set_important() keeps the rest of the
+	 * declaration's text. When every declaration is removed, the result is
+	 * an empty string.
+	 *
+	 * After the processor stops, this is the style passed to the constructor
+	 * when nothing was edited, and an empty string otherwise. See
+	 * get_last_error().
+	 *
 	 * @since 7.3.0
 	 *
 	 * @return string Updated decoded CSS text value for the style attribute.
 	 */
 	public function get_updated_style(): string {
-		return $this->style;
+		if ( null === $this->output ) {
+			return $this->style;
+		}
+
+		if ( null !== $this->last_error ) {
+			return '';
+		}
+
+		$style = $this->output;
+
+		if ( null !== $this->current ) {
+			self::join( $style, $this->get_declaration_text( $this->current, $this->current_text ?? $this->style ) );
+		}
+
+		$length = strlen( $this->style ) - $this->cursor_at;
+		if ( $length > 0 ) {
+			$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $this->cursor_at, $length );
+			while ( null !== ( $declaration = $this->scan_declaration( $processor, $this->style ) ) ) {
+				self::join( $style, $this->get_declaration_text( $declaration, $this->style ) );
+			}
+
+			if ( null !== $this->last_error ) {
+				return '';
+			}
+		}
+
+		if ( '' !== $this->appended ) {
+			self::join( $style, $this->appended );
+		}
+
+		return $style;
 	}
 
 	/**
-	 * Parses the declarations of the style attribute value in one pass over its tokens.
+	 * Returns why the processor stopped, if it did.
 	 *
-	 * The pass keeps no tokens. For each declaration it records byte offsets,
-	 * and it records where a whitespace token that ends the style starts.
+	 * The processor stops when the style opens more than MAX_NESTING_DEPTH
+	 * blocks at once. After that, next_declaration() and the edits return
+	 * false. get_updated_style() returns the style unchanged when nothing was
+	 * edited, and an empty string otherwise.
+	 *
+	 * Example:
+	 *
+	 *     $styles = new WP_HTML_Style_Attribute_Processor( 'width: ' . str_repeat( '(', 10001 ) );
+	 *     false === $styles->next_declaration();
+	 *     WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH === $styles->get_last_error();
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH
+	 *
+	 * @return string|null The error, or null when the processor has not stopped.
+	 */
+	public function get_last_error(): ?string {
+		return $this->last_error;
+	}
+
+	/**
+	 * Reads tokens up to the end of the next declaration CSS keeps.
+	 *
+	 * Every declaration starts between declarations with no block open, so
+	 * a scan can start at any declaration boundary. The scan keeps no tokens.
 	 *
 	 * - `$state` is the part of the declaration list that the token is in:
 	 *   `list` between declarations, `at-rule` in an at-rule, `name` after a
@@ -671,40 +750,51 @@ class WP_HTML_Style_Attribute_Processor {
 	 *             │╰──────────── $important_start
 	 *             ╰───────────── $important_value_end
 	 *
+	 * The result gives the text get_updated_style() writes for the
+	 * declaration: the text from `name_start` to `text_end`, then `closer`,
+	 * then `;`. A null `closer` means the declaration is written from its
+	 * tokens. `value_closer` is the newline after a value that ends in a `\`
+	 * delim, which keeps the `\` from escaping the `;`.
+	 *
 	 * @since 7.3.0
 	 * @ignore
+	 *
+	 * @param WP_CSS_Token_Processor $processor Tokenizer at a declaration boundary.
+	 * @param string                 $text      Text the tokenizer reads.
+	 * @return array|null Declaration offsets in the text, or null at the end of the input.
+	 * @phpstan-return Declaration|null
 	 */
-	private function parse(): void {
-		$this->declarations              = '';
-		$this->declaration_count         = 0;
-		$this->trailing_whitespace_start = null;
+	private function scan_declaration( WP_CSS_Token_Processor $processor, string $text ): ?array {
+		$text_length = strlen( $text );
+		$state       = 'list';
+		$closers     = '';
+		$depth       = 0;
+		$type        = null;
+		$start       = 0;
+		$end         = 0;
+		$terminated  = true;
 
-		$processor = WP_CSS_Token_Processor::create( $this->style );
-		$state     = 'list';
-		$closers   = '';
-		$depth     = 0;
-		$type      = null;
-		$start     = 0;
-		$end       = 0;
+		$ends_at_block_end      = false;
+		$is_custom              = false;
+		$name_start             = 0;
+		$name_end               = 0;
+		$colon_end              = 0;
+		$value_start            = 0;
+		$value_end              = null;
+		$value_closer           = '';
+		$is_valid               = true;
+		$has_block              = false;
+		$other_count            = 0;
+		$bang_count             = 0;
+		$bang_start             = null;
+		$bang_value_end         = null;
+		$bang_value_closer      = '';
+		$important_start        = null;
+		$important_end          = null;
+		$important_value_end    = null;
+		$important_value_closer = '';
 
-		$ends_at_block_end   = false;
-		$is_custom           = false;
-		$name_start          = 0;
-		$name_end            = 0;
-		$colon_end           = 0;
-		$value_start         = 0;
-		$value_end           = null;
-		$is_valid            = true;
-		$has_block           = false;
-		$other_count         = 0;
-		$bang_count          = 0;
-		$bang_start          = null;
-		$bang_value_end      = null;
-		$important_start     = null;
-		$important_end       = null;
-		$important_value_end = null;
-
-		do {
+		while ( true ) {
 			$has_token = $processor->next_token();
 			$ends      = ! $has_token;
 
@@ -713,6 +803,11 @@ class WP_HTML_Style_Attribute_Processor {
 				$start      = $processor->get_token_start();
 				$end        = $start + $processor->get_token_length();
 				$is_ignored = WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type || WP_CSS_Token_Processor::TOKEN_COMMENT === $type;
+
+				// Only a token that reaches the end of the input can be left open.
+				if ( $end === $text_length ) {
+					$terminated = $processor->get_token()->is_terminated();
+				}
 
 				if ( 'list' === $state ) {
 					if ( $is_ignored || WP_CSS_Token_Processor::TOKEN_SEMICOLON === $type ) {
@@ -733,6 +828,7 @@ class WP_HTML_Style_Attribute_Processor {
 						$name_start      = $start;
 						$name_end        = $end;
 						$value_end       = null;
+						$value_closer    = '';
 						$is_valid        = true;
 						$has_block       = false;
 						$other_count     = 0;
@@ -761,16 +857,18 @@ class WP_HTML_Style_Attribute_Processor {
 
 							$important_start = null;
 							$important_end   = null;
-							if ( null !== $bang_start && WP_CSS_Token_Processor::TOKEN_IDENT === $type && $this->is_important_keyword( $processor ) ) {
-								$important_start     = $bang_start;
-								$important_end       = $end;
-								$important_value_end = $bang_value_end;
+							if ( null !== $bang_start && WP_CSS_Token_Processor::TOKEN_IDENT === $type && $this->is_important_keyword( $processor, $text ) ) {
+								$important_start        = $bang_start;
+								$important_end          = $end;
+								$important_value_end    = $bang_value_end;
+								$important_value_closer = $bang_value_closer;
 							}
 
 							$bang_start = null;
-							if ( WP_CSS_Token_Processor::TOKEN_DELIM === $type && '!' === $this->style[ $start ] ) {
-								$bang_start     = $start;
-								$bang_value_end = $value_end;
+							if ( WP_CSS_Token_Processor::TOKEN_DELIM === $type && '!' === $text[ $start ] ) {
+								$bang_start        = $start;
+								$bang_value_end    = $value_end;
+								$bang_value_closer = $value_closer;
 								++$bang_count;
 							}
 						}
@@ -783,6 +881,11 @@ class WP_HTML_Style_Attribute_Processor {
 						}
 
 						$value_end = $end;
+
+						// A `\` delim is always followed by a newline, which keeps it from escaping what follows.
+						$value_closer = WP_CSS_Token_Processor::TOKEN_DELIM === $type && '\\' === $text[ $start ]
+							? substr( $text, $end, 1 )
+							: '';
 					} elseif ( 'at-rule' === $state && 0 === $depth && WP_CSS_Token_Processor::TOKEN_LEFT_BRACE === $type ) {
 						// An at-rule ends at a semicolon or after its `{}` block.
 						$ends_at_block_end = true;
@@ -790,6 +893,10 @@ class WP_HTML_Style_Attribute_Processor {
 				}
 
 				if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
+					if ( self::MAX_NESTING_DEPTH === $depth ) {
+						$this->last_error = self::ERROR_EXCEEDED_MAX_NESTING_DEPTH;
+						return null;
+					}
 					$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
 					++$depth;
 				} elseif ( isset( self::CLOSING_CHARACTERS[ $type ] ) ) {
@@ -804,237 +911,216 @@ class WP_HTML_Style_Attribute_Processor {
 				}
 			}
 
-			// A semicolon at depth 0 or the end of the style ends a declaration or an at-rule.
-			if ( $ends ) {
-				if ( 'value' === $state ) {
-					if ( null !== $important_start ) {
-						$value_end    = $important_value_end;
-						$other_count -= 2;
-						--$bang_count;
-					}
+			if ( ! $ends ) {
+				continue;
+			}
 
-					if ( null === $value_end ) {
-						$value_start = $colon_end;
-						$value_end   = $colon_end;
-					}
-
-					/*
-					 * CSS drops the declaration for a `!` outside the priority and,
-					 * except in a custom property, for a `{}` block that is not the
-					 * whole value.
-					 */
-					if ( $is_valid && 0 === $bang_count && ( ! $has_block || 0 === $other_count || $is_custom ) ) {
-						$this->add_declaration( $name_start, $name_end, $end, $value_start, $value_end, $important_start, $important_end );
-					}
+			// A semicolon at depth 0 or the end of the input ends a declaration or an at-rule.
+			if ( 'value' === $state ) {
+				if ( null !== $important_start ) {
+					$value_end    = $important_value_end;
+					$value_closer = $important_value_closer;
+					$other_count -= 2;
+					--$bang_count;
 				}
 
-				$state = 'list';
+				if ( null === $value_end ) {
+					$value_start  = $colon_end;
+					$value_end    = $colon_end;
+					$value_closer = '';
+				}
+
+				/*
+				 * CSS drops the declaration for a `!` outside the priority and,
+				 * except in a custom property, for a `{}` block that is not the
+				 * whole value.
+				 */
+				if ( $is_valid && 0 === $bang_count && ( ! $has_block || 0 === $other_count || $is_custom ) ) {
+					$text_end = $important_end ?? $value_end;
+					$closer   = null === $important_start ? $value_closer : '';
+
+					if ( ! $has_token && null === $important_start ) {
+						// Text in a block left open at the end of the input stays in the block.
+						if ( $depth > 0 ) {
+							$text_end = $end;
+							$closer   = '';
+						}
+
+						if ( $text_end === $end && ! $terminated ) {
+							$closer = $this->get_end_of_input_closer( $text, $type, $start, $end, $text_end );
+						} elseif ( $text_end === $end && WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && self::ends_in_escape( $text, $start, $end ) ) {
+							$closer = null;
+						}
+
+						if ( null !== $closer ) {
+							$closer .= strrev( substr( $closers, 0, $depth ) );
+						}
+					}
+
+					return array(
+						'name'            => $this->decode_property_name( $text, $name_start, $name_end ),
+						'name_start'      => $name_start,
+						'value_start'     => $value_start,
+						'value_end'       => $value_end,
+						'important_start' => $important_start,
+						'important_end'   => $important_end,
+						'after'           => $end,
+						'text_end'        => $text_end,
+						'closer'          => $closer,
+						'value_closer'    => $value_closer,
+						'semicolon'       => $has_token,
+					);
+				}
 			}
-		} while ( $has_token );
 
-		if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type ) {
-			$this->trailing_whitespace_start = $start;
+			if ( ! $has_token ) {
+				return null;
+			}
+
+			$state = 'list';
 		}
-
-		$this->parsed = true;
 	}
 
 	/**
-	 * Lazily parses the style attribute value when declaration access needs it.
+	 * Gets the text that closes a string, URL or comment left open at the end of the input.
+	 *
+	 * A `\` at the end of a string escapes nothing, so it is dropped. A `\`
+	 * at the end of a URL is read as U+FFFD, and no text after it closes the
+	 * URL.
 	 *
 	 * @since 7.3.0
 	 * @ignore
+	 *
+	 * @param string $text     Text the token is in.
+	 * @param string $type     Token type.
+	 * @param int    $start    Byte offset of the token.
+	 * @param int    $end      Byte offset after the token, the end of the input.
+	 * @param int    $text_end Byte offset where the written text ends. Moves before a dropped `\`.
+	 * @return string|null Closing text, or null when the declaration must be written from its tokens.
 	 */
-	private function ensure_parsed(): void {
-		if ( $this->parsed ) {
-			return;
-		}
+	private function get_end_of_input_closer( string $text, string $type, int $start, int $end, int &$text_end ): ?string {
+		switch ( $type ) {
+			case WP_CSS_Token_Processor::TOKEN_COMMENT:
+				return '*/';
 
-		$this->parse();
+			case WP_CSS_Token_Processor::TOKEN_STRING:
+				if ( self::ends_in_escape( $text, $start, $end ) ) {
+					--$text_end;
+				}
+
+				// The string ends with the quote it starts with.
+				return $text[ $start ];
+
+			case WP_CSS_Token_Processor::TOKEN_URL:
+				return self::ends_in_escape( $text, $start, $end ) ? null : ')';
+
+			default:
+				return '';
+		}
 	}
 
 	/**
-	 * Checks whether the processor's current ident token is `important`, ASCII case-insensitively.
+	 * Checks whether a token ends in a `\` that is not escaped.
 	 *
 	 * @since 7.3.0
-	 * @access private
 	 * @ignore
 	 *
-	 * @param WP_CSS_Token_Processor $processor Processor on an ident token.
-	 * @return bool Whether the ident is `important`.
+	 * @param string $text  Text the token is in.
+	 * @param int    $start Byte offset of the token.
+	 * @param int    $end   Byte offset after the token.
+	 * @return bool Whether the token ends in an odd run of `\`.
 	 */
-	private function is_important_keyword( WP_CSS_Token_Processor $processor ): bool {
-		$length = $processor->get_token_length();
-		if ( $length < 9 ) {
-			return false;
+	private static function ends_in_escape( string $text, int $start, int $end ): bool {
+		$backslashes = 0;
+		while ( $end > $start && '\\' === $text[ $end - 1 ] ) {
+			--$end;
+			++$backslashes;
 		}
 
-		$text = substr( $this->style, $processor->get_token_start(), $length );
-
-		// Without an escape, the value is `important` only when the text is.
-		if ( false === strpos( $text, '\\' ) ) {
-			return 0 === strcasecmp( 'important', $text );
-		}
-
-		return 0 === strcasecmp( 'important', (string) $processor->get_token()->get_value() );
+		return 1 === $backslashes % 2;
 	}
 
 	/**
-	 * Adds a parsed declaration.
+	 * Gets the text get_updated_style() writes for a declaration.
 	 *
 	 * @since 7.3.0
-	 * @access private
 	 * @ignore
 	 *
-	 * @param int      $name_start      Byte offset of the property name, where the declaration starts.
-	 * @param int      $name_end        Byte offset after the property name.
-	 * @param int      $after           Byte offset after the declaration and its semicolon.
-	 * @param int      $value_start     Byte offset of the value.
-	 * @param int      $value_end       Byte offset after the value.
-	 * @param int|null $important_start Byte offset of the `!` of the priority, or null.
-	 * @param int|null $important_end   Byte offset after the priority, or null.
+	 * @param array  $declaration Declaration from scan_declaration().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Text the declaration's offsets index.
+	 * @return string Declaration text ending in `;`.
 	 */
-	private function add_declaration( int $name_start, int $name_end, int $after, int $value_start, int $value_end, ?int $important_start, ?int $important_end ): void {
-		$this->declarations .= pack( 'V8', $name_start, $name_end, $name_start, $after, $value_start, $value_end, $important_start ?? 0, $important_end ?? 0 );
-		++$this->declaration_count;
+	private function get_declaration_text( array $declaration, string $text ): string {
+		if ( null === $declaration['closer'] ) {
+			return $this->serialize_declaration_from_tokens( $declaration, $text );
+		}
+
+		return substr( $text, $declaration['name_start'], $declaration['text_end'] - $declaration['name_start'] ) . $declaration['closer'] . ';';
 	}
 
 	/**
-	 * Gets a parsed declaration.
+	 * Gets a declaration's value text, with the newline after a final `\` delim.
 	 *
 	 * @since 7.3.0
-	 * @access private
 	 * @ignore
 	 *
-	 * @param int $index Declaration index.
-	 * @return array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null}|null
-	 *         Declaration, or null when there is no declaration at the index.
+	 * @param array  $declaration Declaration from scan_declaration().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Text the declaration's offsets index.
+	 * @return string Value text.
 	 */
-	private function get_declaration( int $index ): ?array {
-		if ( $index < 0 || $index >= $this->declaration_count ) {
-			return null;
-		}
+	private static function get_value_text( array $declaration, string $text ): string {
+		return substr( $text, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ) . $declaration['value_closer'];
+	}
 
-		$offsets   = unpack( 'V8', $this->declarations, $index * 32 );
-		$important = $offsets[8] > $offsets[7];
-
-		return array(
-			'name'            => $this->decode_property_name( $offsets[1], $offsets[2] ),
-			'start'           => $offsets[3],
-			'after'           => $offsets[4],
-			'value_start'     => $offsets[5],
-			'value_end'       => $offsets[6],
-			'important'       => $important,
-			'important_start' => $important ? $offsets[7] : null,
-			'important_end'   => $important ? $offsets[8] : null,
+	/**
+	 * Writes a declaration from its tokens, as serialize_declaration() does.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @param array  $declaration Declaration from scan_declaration().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Text the declaration's offsets index.
+	 * @return string Declaration text.
+	 */
+	private function serialize_declaration_from_tokens( array $declaration, string $text ): string {
+		return $this->format_declaration(
+			WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ),
+			$this->get_serialized_value( $declaration, $text ),
+			null !== $declaration['important_start']
 		);
 	}
 
 	/**
-	 * Gets the property name of a parsed declaration.
+	 * Writes a declaration's value from its tokens.
 	 *
 	 * @since 7.3.0
-	 * @access private
 	 * @ignore
 	 *
-	 * @param int $index Declaration index, which must exist.
-	 * @return string Property name, lowercased unless it is a custom property.
+	 * @param array  $declaration Declaration from scan_declaration().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Text the declaration's offsets index.
+	 * @return string Value text.
 	 */
-	private function get_declaration_name( int $index ): string {
-		$offsets = unpack( 'V2', $this->declarations, $index * 32 );
-		return $this->decode_property_name( $offsets[1], $offsets[2] );
+	private function get_serialized_value( array $declaration, string $text ): string {
+		return WP_CSS_Token_Serializer::serialize( $this->generate_value_tokens( $declaration, $text ) );
 	}
 
 	/**
-	 * Decodes the property name at a byte range of the style.
-	 *
-	 * @since 7.3.0
-	 * @access private
-	 * @ignore
-	 *
-	 * @param int $start Byte offset of the ident token of the name.
-	 * @param int $end   Byte offset after the ident token.
-	 * @return string Property name, lowercased unless it is a custom property.
-	 */
-	private function decode_property_name( int $start, int $end ): string {
-		$name = substr( $this->style, $start, $end - $start );
-
-		// An ident of only ASCII letters, digits, `-` and `_` is its own value.
-		if ( strlen( $name ) !== strspn( $name, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' ) ) {
-			$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $start, $end - $start );
-			$processor->next_token();
-			$name = (string) $processor->get_token()->get_value();
-		}
-
-		return $this->is_custom_property_name( $name ) ? $name : strtolower( $name );
-	}
-
-	/**
-	 * Checks whether a token is ignored by declaration-list grammar.
+	 * Yields the value tokens of a declaration.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param WP_CSS_Token $token Token.
-	 * @return bool Whether the token is ignored.
+	 * @param array  $declaration Declaration from scan_declaration().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Text the declaration's offsets index.
+	 * @return Generator<int, WP_CSS_Token, mixed, void> Value tokens.
 	 */
-	private function is_ignored_token( WP_CSS_Token $token ): bool {
-		return (
-			WP_CSS_Token_Processor::TOKEN_WHITESPACE === $token->get_type() ||
-			WP_CSS_Token_Processor::TOKEN_COMMENT === $token->get_type()
-		);
-	}
-
-	/**
-	 * Gets the byte offset before contiguous whitespace ending at an offset.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param int $offset Byte offset.
-	 * @return int Offset before preceding whitespace.
-	 */
-	private function get_offset_before_preceding_whitespace( int $offset ): int {
-		while ( $offset > 0 && false !== strpos( self::WHITESPACE, $this->style[ $offset - 1 ] ) ) {
-			--$offset;
-		}
-
-		return $offset;
-	}
-
-	/**
-	 * Gets the byte offset after contiguous whitespace beginning at an offset.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param int $offset Byte offset.
-	 * @return int Offset after following whitespace.
-	 */
-	private function get_offset_after_following_whitespace( int $offset ): int {
-		$length = strlen( $this->style );
-
-		while ( $offset < $length && false !== strpos( self::WHITESPACE, $this->style[ $offset ] ) ) {
-			++$offset;
-		}
-
-		return $offset;
-	}
-
-	/**
-	 * Gets the current declaration metadata.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @return array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null}|null
-	 */
-	private function get_current_declaration(): ?array {
-		if ( $this->current_declaration_removed ) {
-			return null;
-		}
-
-		return $this->get_declaration( $this->current_declaration );
+	private function generate_value_tokens( array $declaration, string $text ): Generator {
+		return self::generate_tokens( $text, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] );
 	}
 
 	/**
@@ -1064,354 +1150,166 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
-	 * Parses the style with a replacement and checks that it preserves the current declaration's structure.
+	 * Parses the text of one declaration that ends in its own `;`.
+	 *
+	 * The text must be exactly one declaration CSS keeps, ending at a `;` at
+	 * depth 0 that is its last byte. A string, URL, comment or block left
+	 * open would contain that `;`, and a bad string or bad URL makes CSS drop
+	 * the declaration, so neither passes. Text that passes reads the same
+	 * between any two declarations of a style, because its first token is
+	 * the name and its last token is the `;`.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param array{name:string, start:int, after:int, value_start:int, value_end:int, important:bool, important_start:int|null, important_end:int|null} $declaration        Current declaration metadata.
-	 * @param int                                                                                                                                        $start              Byte offset at which to start the replacement.
-	 * @param int                                                                                                                                        $length             Number of bytes to replace.
-	 * @param string                                                                                                                                     $text               Replacement text.
-	 * @param bool                                                                                                                                       $expected_important Expected important flag after replacement.
-	 * @param string|null                                                                                                                                $expected_value     Optional expected value source after replacement.
-	 * @return self|null Parsed processor for the replaced style, or null when the replacement is not safe.
+	 * @param string $text Declaration text.
+	 * @return array|null Declaration from scan_declaration(), or null when the text is not one closed declaration.
+	 * @phpstan-return Declaration|null
 	 */
-	private function verify_current_declaration_replacement( array $declaration, int $start, int $length, string $text, bool $expected_important, ?string $expected_value = null ): ?self {
-		$candidate_style = substr( $this->style, 0, $start ) . $text . substr( $this->style, $start + $length );
-		$candidate       = new self( $candidate_style );
-		$candidate->ensure_parsed();
-
-		$updated_declaration = $candidate->get_declaration( $this->current_declaration );
-		if ( $candidate->declaration_count !== $this->declaration_count || null === $updated_declaration ) {
-			return null;
-		}
+	private function parse_declaration_text( string $text ): ?array {
+		$declaration = $this->scan_declaration( WP_CSS_Token_Processor::create( $text ), $text );
 
 		if (
-			$updated_declaration['name'] !== $declaration['name'] ||
-			$updated_declaration['important'] !== $expected_important
+			null === $declaration ||
+			0 !== $declaration['name_start'] ||
+			! $declaration['semicolon'] ||
+			strlen( $text ) !== $declaration['after']
 		) {
 			return null;
 		}
 
-		$old_value = trim(
-			substr( $this->style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
-			self::WHITESPACE
-		);
-		$new_value = trim(
-			substr( $candidate_style, $updated_declaration['value_start'], $updated_declaration['value_end'] - $updated_declaration['value_start'] ),
-			self::WHITESPACE
-		);
-
-		$is_safe = null === $expected_value ? $old_value === $new_value : $expected_value === $new_value;
-
-		return $is_safe ? $candidate : null;
+		return $declaration;
 	}
 
 	/**
-	 * Parses the style with a declaration removed and checks that the remaining structure is preserved.
+	 * Checks the name, priority and value a parsed declaration has.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param int    $removed_declaration Removed declaration index.
-	 * @param int    $start               Byte offset at which to start the replacement.
-	 * @param int    $length              Number of bytes to replace.
-	 * @param string $text                Replacement text.
-	 * @return self|null Parsed processor for the style without the declaration, or null when the removal is not safe.
+	 * @param array       $declaration Declaration from parse_declaration_text().
+	 * @phpstan-param Declaration $declaration
+	 * @param string      $text        Declaration text.
+	 * @param string      $name        Expected property name.
+	 * @param bool        $important   Expected priority.
+	 * @param string|null $value       Expected value as serialize_declaration() writes it, or null to accept any value.
+	 * @return bool Whether the declaration has the expected name, priority and value.
 	 */
-	private function verify_declaration_removal( int $removed_declaration, int $start, int $length, string $text ): ?self {
-		$candidate_style = substr( $this->style, 0, $start ) . $text . substr( $this->style, $start + $length );
-		$candidate       = new self( $candidate_style );
-		$candidate->ensure_parsed();
-
-		if ( $candidate->declaration_count !== $this->declaration_count - 1 ) {
-			return null;
-		}
-
-		$candidate_index = 0;
-		for ( $index = 0; $index < $this->declaration_count; $index++ ) {
-			if ( $removed_declaration === $index ) {
-				continue;
-			}
-
-			$declaration           = $this->get_declaration( $index );
-			$candidate_declaration = $candidate->get_declaration( $candidate_index );
-			if ( null === $declaration || null === $candidate_declaration ) {
-				return null;
-			}
-
-			$value           = trim(
-				substr( $this->style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
-				self::WHITESPACE
-			);
-			$candidate_value = trim(
-				substr( $candidate_style, $candidate_declaration['value_start'], $candidate_declaration['value_end'] - $candidate_declaration['value_start'] ),
-				self::WHITESPACE
-			);
-
-			if (
-				$candidate_declaration['name'] !== $declaration['name'] ||
-				$candidate_declaration['important'] !== $declaration['important'] ||
-				$candidate_value !== $value
-			) {
-				return null;
-			}
-
-			++$candidate_index;
-		}
-
-		return $candidate;
-	}
-
-	/**
-	 * Gets the parsed value source from a serialized declaration.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param string $declaration_text Serialized declaration text.
-	 * @return string|null Parsed declaration value, or null if parsing failed.
-	 */
-	private function get_parsed_declaration_value( string $declaration_text ): ?string {
-		$processor = new self( $declaration_text );
-		$processor->ensure_parsed();
-
-		$declaration = $processor->get_declaration( 0 );
-		if ( 1 !== $processor->declaration_count || null === $declaration ) {
-			return null;
-		}
-
-		return trim(
-			substr( $declaration_text, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
-			self::WHITESPACE
+	private function is_declaration( array $declaration, string $text, string $name, bool $important, ?string $value ): bool {
+		return (
+			$declaration['name'] === $name &&
+			( null !== $declaration['important_start'] ) === $important &&
+			( null === $value || $this->get_serialized_value( $declaration, $text ) === $value )
 		);
 	}
 
 	/**
-	 * Replaces the style text and its parse with those of a verified update.
+	 * Makes a declaration the current one after an edit.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param self $updated                     Parsed processor for the updated style.
-	 * @param int  $current_declaration         Declaration index to keep before the next cursor advance.
-	 * @param bool $current_declaration_removed Optional. Whether the current declaration was removed.
+	 * @param array  $declaration Declaration from parse_declaration_text().
+	 * @phpstan-param Declaration $declaration
+	 * @param string $text        Declaration text.
 	 */
-	private function apply_update( self $updated, int $current_declaration, bool $current_declaration_removed = false ): void {
-		$this->style                     = $updated->style;
-		$this->declarations              = $updated->declarations;
-		$this->declaration_count         = $updated->declaration_count;
-		$this->trailing_whitespace_start = $updated->trailing_whitespace_start;
-		$this->parsed                    = true;
+	private function replace_current_declaration( array $declaration, string $text ): void {
+		$this->start_output();
+		$this->current      = $declaration;
+		$this->current_text = $text;
+	}
 
-		$this->current_declaration         = $current_declaration;
-		$this->current_declaration_removed = $current_declaration_removed;
+	/**
+	 * Writes the declarations before the cursor at the first edit.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 */
+	private function start_output(): void {
+		if ( null !== $this->output ) {
+			return;
+		}
 
-		if ( $this->current_declaration >= $this->declaration_count ) {
-			$this->current_declaration = $this->declaration_count;
+		$this->output = '';
+
+		$end = null === $this->current ? $this->cursor_at : $this->current['name_start'];
+		if ( 0 === $end ) {
+			return;
+		}
+
+		$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( 0, $end );
+		while ( null !== ( $declaration = $this->scan_declaration( $processor, $this->style ) ) ) {
+			self::join( $this->output, $this->get_declaration_text( $declaration, $this->style ) );
 		}
 	}
 
 	/**
-	 * Gets the byte offset at which to append a declaration.
-	 *
-	 * A whitespace token at the end of the style stays after the appended
-	 * declaration, so the separator follows the text before it. Trailing
-	 * whitespace inside another token, such as an unterminated string or
-	 * an escaped space, is part of that token and stays before the
-	 * appended declaration.
+	 * Appends declaration text, after a space unless the text is empty.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @return int Byte offset.
+	 * @param string $text        Text to extend.
+	 * @param string $declaration Declaration text.
 	 */
-	private function get_append_offset(): int {
-		return $this->trailing_whitespace_start ?? strlen( $this->style );
+	private static function join( string &$text, string $declaration ): void {
+		if ( '' !== $text ) {
+			$text .= ' ';
+		}
+
+		$text .= $declaration;
 	}
 
 	/**
-	 * Gets the separator to use before an appended declaration.
-	 *
-	 * Comments and whitespace are CSS parser trivia. They do not determine
-	 * whether the existing declaration list needs a semicolon before appending.
+	 * Checks whether the processor's current ident token is `important`, ASCII case-insensitively.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 * @ignore
 	 *
-	 * @param int $insert_at Byte offset at which the declaration will be inserted.
-	 * @return string Separator text.
+	 * @param WP_CSS_Token_Processor $processor Processor on an ident token.
+	 * @param string                 $text      Text the processor reads.
+	 * @return bool Whether the ident is `important`.
 	 */
-	private function get_append_separator( int $insert_at ): string {
-		$last_type = $this->get_last_top_level_token_type_before( $insert_at );
-
-		if ( null === $last_type ) {
-			return $insert_at > 0 ? ' ' : '';
+	private function is_important_keyword( WP_CSS_Token_Processor $processor, string $text ): bool {
+		$length = $processor->get_token_length();
+		if ( $length < 9 ) {
+			return false;
 		}
 
-		return WP_CSS_Token_Processor::TOKEN_SEMICOLON === $last_type ? ' ' : '; ';
+		$token_text = substr( $text, $processor->get_token_start(), $length );
+
+		// Without an escape, the value is `important` only when the text is.
+		if ( false === strpos( $token_text, '\\' ) ) {
+			return 0 === strcasecmp( 'important', $token_text );
+		}
+
+		return 0 === strcasecmp( 'important', (string) $processor->get_token()->get_value() );
 	}
 
 	/**
-	 * Gets the type of the last token at depth 0 before a byte offset, skipping whitespace and comments.
+	 * Decodes the property name at a byte range of a text.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 * @ignore
 	 *
-	 * @param int $insert_at Byte offset before which to scan.
-	 * @return string|null Token type, or null when there is no such token.
+	 * @param string $text  Text the name is in.
+	 * @param int    $start Byte offset of the ident token of the name.
+	 * @param int    $end   Byte offset after the ident token.
+	 * @return string Property name, lowercased unless it is a custom property.
 	 */
-	private function get_last_top_level_token_type_before( int $insert_at ): ?string {
-		$processor = WP_CSS_Token_Processor::create( $this->style );
-		$closers   = '';
-		$depth     = 0;
-		$last_type = null;
+	private function decode_property_name( string $text, int $start, int $end ): string {
+		$name = substr( $text, $start, $end - $start );
 
-		while ( $processor->next_token() ) {
-			$type = $processor->get_token_type();
-
-			if ( 0 === $depth ) {
-				if ( $processor->get_token_start() >= $insert_at ) {
-					break;
-				}
-
-				if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
-					$last_type = $type;
-				}
-			}
-
-			// Blocks nest as in parse().
-			if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
-				$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
-				++$depth;
-			} elseif ( $depth > 0 && isset( self::CLOSING_CHARACTERS[ $type ] ) && self::CLOSING_CHARACTERS[ $type ] === $closers[ $depth - 1 ] ) {
-				--$depth;
-			}
+		// An ident of only ASCII letters, digits, `-` and `_` is its own value.
+		if ( strlen( $name ) !== strspn( $name, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' ) ) {
+			$processor = WP_CSS_Token_Processor::create( $text )->create_range_processor( $start, $end - $start );
+			$processor->next_token();
+			$name = (string) $processor->get_token()->get_value();
 		}
 
-		return $last_type;
-	}
-
-	/**
-	 * Gets required closing delimiters before appending at EOF.
-	 *
-	 * CSS closes unterminated strings, comments, functions and simple blocks at
-	 * EOF. Appending must materialize those closers before adding a new
-	 * declaration.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param int $insert_at Byte offset at which the declaration will be inserted.
-	 * @return string|null Closing delimiters, or null when repair cannot be precise.
-	 */
-	private function get_eof_repair( int $insert_at ): ?string {
-		$processor    = WP_CSS_Token_Processor::create( $this->style );
-		$closers      = '';
-		$depth        = 0;
-		$token_closer = '';
-
-		while ( $processor->next_token() ) {
-			$type  = $processor->get_token_type();
-			$start = $processor->get_token_start();
-			if ( $start >= $insert_at ) {
-				break;
-			}
-
-			if ( $start + $processor->get_token_length() > $insert_at ) {
-				return null;
-			}
-
-			switch ( $type ) {
-				case WP_CSS_Token_Processor::TOKEN_BAD_STRING:
-				case WP_CSS_Token_Processor::TOKEN_BAD_URL:
-					return null;
-
-				case WP_CSS_Token_Processor::TOKEN_COMMENT:
-					if ( ! $processor->get_token()->is_terminated() ) {
-						$token_closer = '*/';
-					}
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_STRING:
-					if ( ! $processor->get_token()->is_terminated() ) {
-						// The string ends with the quote it starts with.
-						$token_closer = $this->style[ $start ];
-					}
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_URL:
-					if ( ! $processor->get_token()->is_terminated() ) {
-						$closers[ $depth ] = ')';
-						++$depth;
-					}
-					break;
-
-				default:
-					// Blocks nest as in parse().
-					if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
-						$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
-						++$depth;
-					} elseif ( $depth > 0 && isset( self::CLOSING_CHARACTERS[ $type ] ) && self::CLOSING_CHARACTERS[ $type ] === $closers[ $depth - 1 ] ) {
-						--$depth;
-					}
-			}
-		}
-
-		return $token_closer . strrev( substr( $closers, 0, $depth ) );
-	}
-
-	/**
-	 * Parses the style with a declaration appended and checks that it parses as a new declaration.
-	 *
-	 * Malformed existing declarations can leave the append point inside an
-	 * unclosed component value. In that case preserving the original text and
-	 * appending a top-level declaration are incompatible.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param int    $insert_at             Byte offset at which the declaration will be inserted.
-	 * @param string $eof_repair            EOF repair text.
-	 * @param string $separator             Separator text.
-	 * @param string $declaration_text      Serialized declaration text.
-	 * @param int    $old_declaration_count Number of declarations before appending.
-	 * @param string $expected_name          Expected parsed property name.
-	 * @param string $expected_value         Expected parsed value source.
-	 * @param bool   $expected_important     Expected important flag.
-	 * @return self|null Parsed processor for the style with the declaration, or null when it does not parse as a new declaration.
-	 */
-	private function verify_append( int $insert_at, string $eof_repair, string $separator, string $declaration_text, int $old_declaration_count, string $expected_name, string $expected_value, bool $expected_important ): ?self {
-		$expected_start  = $insert_at + strlen( $eof_repair ) + strlen( $separator );
-		$expected_after  = $expected_start + strlen( $declaration_text );
-		$candidate_style = substr( $this->style, 0, $insert_at ) . $eof_repair . $separator . $declaration_text . substr( $this->style, $insert_at );
-		$candidate       = new self( $candidate_style );
-		$candidate->ensure_parsed();
-
-		if ( $candidate->declaration_count !== $old_declaration_count + 1 ) {
-			return null;
-		}
-
-		for ( $index = 0; $index < $candidate->declaration_count; $index++ ) {
-			$declaration = $candidate->get_declaration( $index );
-			if ( null !== $declaration && $expected_start === $declaration['start'] && $expected_after === $declaration['after'] ) {
-				$parsed_value = trim(
-					substr( $candidate_style, $declaration['value_start'], $declaration['value_end'] - $declaration['value_start'] ),
-					self::WHITESPACE
-				);
-
-				$is_parseable = (
-					$expected_name === $declaration['name'] &&
-					$expected_value === $parsed_value &&
-					$expected_important === $declaration['important']
-				);
-
-				return $is_parseable ? $candidate : null;
-			}
-		}
-
-		return null;
+		return $this->is_custom_property_name( $name ) ? $name : strtolower( $name );
 	}
 
 	/**
@@ -1443,21 +1341,21 @@ class WP_HTML_Style_Attribute_Processor {
 	 */
 	private function serialize_value( string $value ): string {
 		$processor = WP_CSS_Token_Processor::create( $value );
-		$tokens    = array();
+		$start     = null;
+		$end       = 0;
 		while ( $processor->next_token() ) {
-			$tokens[] = $processor->get_token();
+			$type = $processor->get_token_type();
+			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+				$start = $start ?? $processor->get_token_start();
+				$end   = $processor->get_token_start() + $processor->get_token_length();
+			}
 		}
 
-		$start = 0;
-		$end   = count( $tokens );
-		while ( $start < $end && $this->is_ignored_token( $tokens[ $start ] ) ) {
-			++$start;
-		}
-		while ( $end > $start && $this->is_ignored_token( $tokens[ $end - 1 ] ) ) {
-			--$end;
+		if ( null === $start ) {
+			return '';
 		}
 
-		return WP_CSS_Token_Serializer::serialize( array_slice( $tokens, $start, $end - $start ) );
+		return WP_CSS_Token_Serializer::serialize( self::generate_tokens( $value, $start, $end - $start ) );
 	}
 
 	/**
@@ -1559,88 +1457,59 @@ class WP_HTML_Style_Attribute_Processor {
 			return false;
 		}
 
-		$sentinel_property = '--wp-style-attribute-processor-sentinel';
-		$processor         = WP_CSS_Token_Processor::create( $value . ';' . $sentinel_property . ':1' );
-
-		$stack            = array();
-		$top_level_tokens = array();
-		$found_sentinel   = false;
+		$css            = $value . ';--wp-style-attribute-processor-sentinel:1';
+		$processor      = WP_CSS_Token_Processor::create( $css );
+		$closers        = '';
+		$depth          = 0;
+		$has_value      = false;
+		$after_bang     = false;
+		$found_sentinel = false;
 
 		while ( $processor->next_token() ) {
-			$type = $processor->get_token_type();
+			$type  = $processor->get_token_type();
+			$start = $processor->get_token_start();
 
-			if ( empty( $stack ) && WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+			if ( 0 === $depth && WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+				// Only the `;` added after the value may end it.
 				if ( WP_CSS_Token_Processor::TOKEN_SEMICOLON === $type ) {
-					if ( strlen( $value ) !== $processor->get_token_start() ) {
-						return false;
-					}
-
-					$found_sentinel = true;
+					$found_sentinel = strlen( $value ) === $start;
 					break;
 				}
 
-				$top_level_tokens[] = array(
-					'type'  => $type,
-					'value' => $processor->get_token()->get_value(),
-				);
+				// The value must not set its own priority.
+				if ( $after_bang && WP_CSS_Token_Processor::TOKEN_IDENT === $type && 0 === strcasecmp( 'important', (string) $processor->get_token()->get_value() ) ) {
+					return false;
+				}
+
+				$after_bang = WP_CSS_Token_Processor::TOKEN_DELIM === $type && '!' === $css[ $start ];
+				$has_value  = true;
 			}
 
 			switch ( $type ) {
-				case WP_CSS_Token_Processor::TOKEN_SEMICOLON:
-					if ( empty( $stack ) ) {
-						return false;
-					}
-					break;
-
 				case WP_CSS_Token_Processor::TOKEN_BAD_STRING:
 				case WP_CSS_Token_Processor::TOKEN_BAD_URL:
 					return false;
 
-				case WP_CSS_Token_Processor::TOKEN_FUNCTION:
-				case WP_CSS_Token_Processor::TOKEN_LEFT_PAREN:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN;
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_LEFT_BRACKET:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET;
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_LEFT_BRACE:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE;
-					break;
-
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN:
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET:
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE:
-					if ( empty( $stack ) || array_pop( $stack ) !== $processor->get_token_type() ) {
+					if ( 0 === $depth || self::CLOSING_CHARACTERS[ $type ] !== $closers[ $depth - 1 ] ) {
 						return false;
 					}
+					--$depth;
 					break;
+
+				default:
+					if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
+						if ( self::MAX_NESTING_DEPTH === $depth ) {
+							return false;
+						}
+						$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
+						++$depth;
+					}
 			}
 		}
 
-		if ( ! $found_sentinel || ! empty( $stack ) ) {
-			return false;
-		}
-
-		if ( empty( $top_level_tokens ) ) {
-			return false;
-		}
-
-		for ( $i = 1; $i < count( $top_level_tokens ); $i++ ) {
-			$token        = $top_level_tokens[ $i ];
-			$before_token = $top_level_tokens[ $i - 1 ];
-
-			if (
-				WP_CSS_Token_Processor::TOKEN_IDENT === $token['type'] &&
-				0 === strcasecmp( 'important', (string) $token['value'] ) &&
-				WP_CSS_Token_Processor::TOKEN_DELIM === $before_token['type'] &&
-				'!' === $before_token['value']
-			) {
-				return false;
-			}
-		}
-
-		return true;
+		return $found_sentinel && $has_value;
 	}
 }
