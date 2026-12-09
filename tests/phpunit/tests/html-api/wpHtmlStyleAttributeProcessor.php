@@ -267,24 +267,26 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::set_value
 	 * @covers ::remove_declaration
 	 */
-	public function test_get_value_tokens_follow_the_updated_style_after_mutations() {
+	public function test_get_value_tokens_offsets_index_the_text_the_tokens_are_read_from() {
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; background: white' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->set_value( 'green' ) );
 		$this->assertSame(
 			array( self::token( WP_CSS_Token_Processor::TOKEN_IDENT, 'green', 7, 5 ) ),
-			array_map( array( self::class, 'token_fields' ), $processor->get_value_tokens() )
+			array_map( array( self::class, 'token_fields' ), $processor->get_value_tokens() ),
+			'Expected offsets in the edited declaration, `color: green;`.'
 		);
 
 		$this->assertTrue( $processor->remove_declaration() );
 		$this->assertNull( $processor->get_value_tokens() );
 
 		$this->assertTrue( $processor->next_declaration() );
-		$this->assertSame( 'background: white', $processor->get_updated_style() );
+		$this->assertSame( 'background: white;', $processor->get_updated_style() );
 		$this->assertSame(
-			array( self::token( WP_CSS_Token_Processor::TOKEN_IDENT, 'white', 12, 5 ) ),
-			array_map( array( self::class, 'token_fields' ), $processor->get_value_tokens() )
+			array( self::token( WP_CSS_Token_Processor::TOKEN_IDENT, 'white', 24, 5 ) ),
+			array_map( array( self::class, 'token_fields' ), $processor->get_value_tokens() ),
+			'Expected offsets in the text passed to the constructor.'
 		);
 	}
 
@@ -510,7 +512,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertTrue( $processor->set_value( $value ), 'Expected set_value() to succeed.' );
-		$this->assertSame( "--x: {$written}; width: 1px", $processor->get_updated_style() );
+		$this->assertSame( "--x: {$written}; width: 1px;", $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'width: 1px' );
 
@@ -552,7 +554,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertTrue( $processor->set_value( $value ), 'Expected set_value() to succeed.' );
-		$this->assertSame( "--x: {$written}; width: 1px", $processor->get_updated_style() );
+		$this->assertSame( "--x: {$written}; width: 1px;", $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'width: 1px' );
 
@@ -665,7 +667,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$this->assertTrue( $processor->set_important( false ) );
 		$this->assertFalse( $processor->is_important() );
 
-		$this->assertSame( 'color: red !important; background: white ;', $processor->get_updated_style() );
+		$this->assertSame( 'color: red !important; background: white;', $processor->get_updated_style() );
 	}
 
 	/**
@@ -678,49 +680,49 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'color: var(--x) !important', $processor->get_updated_style() );
+		$this->assertSame( 'color: var(--x) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: var(--x /*c*/' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'color: var(--x /*c*/) !important', $processor->get_updated_style() );
+		$this->assertSame( 'color: var(--x /*c*/) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'background: url(foo' );
 
 		$this->assertTrue( $processor->next_declaration( 'background' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'background: url(foo) !important', $processor->get_updated_style() );
+		$this->assertSame( 'background: url(foo) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: var(--x ' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'color: var(--x ) !important', $processor->get_updated_style() );
+		$this->assertSame( 'color: var(--x ) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: var(--x /*c*/ ' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'color: var(--x /*c*/ ) !important', $processor->get_updated_style() );
+		$this->assertSame( 'color: var(--x /*c*/ ) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'background: url(foo ' );
 
 		$this->assertTrue( $processor->next_declaration( 'background' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'background: url(foo ) !important', $processor->get_updated_style() );
+		$this->assertSame( 'background: url(foo ) !important;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'background: url(foo\\)' );
 
 		$this->assertTrue( $processor->next_declaration( 'background' ) );
 		$this->assertTrue( $processor->set_important( true ) );
 		$this->assertTrue( $processor->is_important() );
-		$this->assertSame( 'background: url(foo\\)) !important', $processor->get_updated_style() );
+		$this->assertSame( 'background: url(foo\\)) !important;', $processor->get_updated_style() );
 	}
 
 	/**
@@ -805,36 +807,36 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::remove_declaration
 	 * @covers ::get_updated_style
 	 */
-	public function test_remove_declaration_preserves_surrounding_comments() {
-		$processor = new WP_HTML_Style_Attribute_Processor( '/*keep*/ color: red; background: white;' );
+	public function test_remove_declaration_drops_comments_between_declarations() {
+		$processor = new WP_HTML_Style_Attribute_Processor( '/*a*/ color: red; background: white;' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->remove_declaration() );
-		$this->assertSame( '/*keep*/ background: white;', $processor->get_updated_style() );
+		$this->assertSame( 'background: white;', $processor->get_updated_style() );
 
-		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; /*keep*/ background: white;' );
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; /*a*/ background: white;' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->remove_declaration() );
-		$this->assertSame( '/*keep*/ background: white;', $processor->get_updated_style() );
+		$this->assertSame( 'background: white;', $processor->get_updated_style() );
 
-		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; /*keep*/ background: white;' );
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; /*a*/ background: white;' );
 
 		$this->assertTrue( $processor->next_declaration( 'background' ) );
 		$this->assertTrue( $processor->remove_declaration() );
-		$this->assertSame( 'color: red; /*keep*/', $processor->get_updated_style() );
+		$this->assertSame( 'color: red;', $processor->get_updated_style() );
 	}
 
 	/**
 	 * @covers ::remove_declaration
 	 * @covers ::get_updated_style
 	 */
-	public function test_remove_declaration_with_invalid_fragments_preserves_remaining_structure() {
+	public function test_remove_declaration_drops_text_css_ignores() {
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red; invalid; background: white;' );
 
 		$this->assertTrue( $processor->next_declaration( 'color' ) );
 		$this->assertTrue( $processor->remove_declaration() );
-		$this->assertSame( 'invalid; background: white;', $processor->get_updated_style() );
+		$this->assertSame( 'background: white;', $processor->get_updated_style() );
 
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertSame( 'background', $processor->get_property_name() );
@@ -892,10 +894,12 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$this->assertNull( $processor->get_property_name() );
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertSame( 'background', $processor->get_property_name() );
-		$this->assertTrue( $processor->next_declaration() );
-		$this->assertSame( 'border', $processor->get_property_name() );
-		$this->assertTrue( $processor->is_important() );
+		$this->assertFalse( $processor->next_declaration(), 'Expected the cursor to skip the appended declaration.' );
 		$this->assertSame( 'background: white; border: 1px !important;', $processor->get_updated_style() );
+
+		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$this->assertTrue( $reread->next_declaration( 'border' ) );
+		$this->assertTrue( $reread->is_important() );
 	}
 
 	/**
@@ -914,18 +918,26 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 */
 	public function test_mutations_leave_the_declarations_a_new_processor_reads( string $style, array $operations, int $index ) {
 		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+		$appended  = array();
 
 		foreach ( $operations as $operation ) {
 			$method = array_shift( $operation );
 			$this->assertTrue( $processor->$method( ...$operation ), "Expected {$method}() to return true." );
+			if ( 'append_declaration' === $method ) {
+				$appended[] = $operation[0];
+			}
 		}
 
-		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$reread       = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$declarations = self::read_remaining_declarations( $reread );
+		$tail         = array_splice( $declarations, count( $declarations ) - count( $appended ) );
 
 		$this->assertSame(
-			array_slice( self::read_remaining_declarations( $reread ), $index ),
-			self::read_remaining_declarations( $processor )
+			array_slice( $declarations, $index ),
+			self::read_remaining_declarations( $processor ),
+			'Expected the declarations after the cursor to be read the same way.'
 		);
+		$this->assertSame( $appended, array_column( $tail, 'name' ), 'Expected the appended declarations last, in order.' );
 	}
 
 	/**
@@ -1063,7 +1075,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * Reads the current declaration, or the next one when the cursor is not on one, and every declaration after it.
 	 *
 	 * @param WP_HTML_Style_Attribute_Processor $processor Processor whose cursor moves to the end.
-	 * @return array[] Name, priority, value tokens and serialization of each declaration.
+	 * @return array[] Name, priority, significant value tokens and serialization of each declaration.
 	 */
 	private static function read_remaining_declarations( WP_HTML_Style_Attribute_Processor $processor ): array {
 		$declarations = array();
@@ -1075,12 +1087,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 			$declarations[] = array(
 				'name'       => $processor->get_property_name(),
 				'important'  => $processor->is_important(),
-				'tokens'     => array_map(
-					static function ( WP_CSS_Token $token ): array {
-						return array( $token->get_type(), $token->get_flag(), $token->get_value(), $token->get_unit(), $token->get_start(), $token->get_length(), $token->is_terminated() );
-					},
-					$processor->get_value_tokens()
-				),
+				'tokens'     => self::significant_tokens( $processor->get_value_tokens() ),
 				'serialized' => $processor->serialize_declaration(),
 			);
 		} while ( $processor->next_declaration() );
@@ -1099,7 +1106,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @param string $style    Style text.
 	 * @param string $expected Updated style text.
 	 */
-	public function test_append_declaration_before_trailing_whitespace( string $style, string $expected ): void {
+	public function test_append_declaration_drops_trailing_whitespace( string $style, string $expected ): void {
 		$processor = new WP_HTML_Style_Attribute_Processor( $style );
 
 		$this->assertTrue( $processor->append_declaration( 'padding', '10px' ) );
@@ -1113,12 +1120,12 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 */
 	public static function data_styles_ending_in_whitespace(): array {
 		return array(
-			'space after a semicolon'         => array( 'margin: 5px; ', 'margin: 5px; padding: 10px; ' ),
-			'space after a value'             => array( 'margin: 5px ', 'margin: 5px; padding: 10px; ' ),
-			'newline and tab after a value'   => array( "margin: 5px\n\t", "margin: 5px; padding: 10px;\n\t" ),
-			'space after a comment'           => array( 'margin: 5px /* a */ ', 'margin: 5px /* a */; padding: 10px; ' ),
-			'whitespace only'                 => array( '   ', 'padding: 10px;   ' ),
-			'space in an open function'       => array( 'width: var(--x ', 'width: var(--x); padding: 10px; ' ),
+			'space after a semicolon'         => array( 'margin: 5px; ', 'margin: 5px; padding: 10px;' ),
+			'space after a value'             => array( 'margin: 5px ', 'margin: 5px; padding: 10px;' ),
+			'newline and tab after a value'   => array( "margin: 5px\n\t", 'margin: 5px; padding: 10px;' ),
+			'space after a comment'           => array( 'margin: 5px /* a */ ', 'margin: 5px; padding: 10px;' ),
+			'whitespace only'                 => array( '   ', 'padding: 10px;' ),
+			'space in an open function'       => array( 'width: var(--x ', 'width: var(--x ); padding: 10px;' ),
 			'space in an unterminated string' => array( 'font-family: "a ', 'font-family: "a "; padding: 10px;' ),
 			'escaped space at the end'        => array( 'font-family: a\\ ', 'font-family: a\\ ; padding: 10px;' ),
 			'space in an unterminated url'    => array( 'background: url(a ', 'background: url(a ); padding: 10px;' ),
@@ -1129,16 +1136,16 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::append_declaration
 	 * @covers ::get_updated_style
 	 */
-	public function test_append_declaration_treats_comments_as_trivia_for_separators() {
-		$processor = new WP_HTML_Style_Attribute_Processor( '/*keep*/' );
+	public function test_append_declaration_drops_comments_between_declarations_and_keeps_comments_in_values() {
+		$processor = new WP_HTML_Style_Attribute_Processor( '/*a*/' );
 
 		$this->assertTrue( $processor->append_declaration( 'color', 'red' ) );
-		$this->assertSame( '/*keep*/ color: red;', $processor->get_updated_style() );
+		$this->assertSame( 'color: red;', $processor->get_updated_style() );
 
-		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red;/*keep*/' );
+		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red;/*a*/' );
 
 		$this->assertTrue( $processor->append_declaration( 'background', 'white' ) );
-		$this->assertSame( 'color: red;/*keep*/ background: white;', $processor->get_updated_style() );
+		$this->assertSame( 'color: red; background: white;', $processor->get_updated_style() );
 
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: var(--x;/*keep*/);' );
 
@@ -1164,13 +1171,35 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::next_declaration
 	 * @covers ::get_property_name
 	 */
-	public function test_appended_declarations_can_be_inspected_by_the_cursor() {
+	public function test_appended_declarations_are_read_by_a_new_processor() {
 		$processor = new WP_HTML_Style_Attribute_Processor( '' );
 
 		$this->assertTrue( $processor->append_declaration( 'color', 'red' ) );
+		$this->assertFalse( $processor->next_declaration(), 'Expected the cursor to skip the appended declaration.' );
 
-		$this->assertTrue( $processor->next_declaration() );
-		$this->assertSame( 'color', $processor->get_property_name() );
+		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$this->assertTrue( $reread->next_declaration() );
+		$this->assertSame( 'color', $reread->get_property_name() );
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::append_declaration
+	 * @covers ::next_declaration
+	 * @covers ::get_updated_style
+	 */
+	public function test_appending_in_a_next_declaration_loop_ends() {
+		$processor = new WP_HTML_Style_Attribute_Processor( 'a: b; c: d' );
+
+		$visits = 0;
+		while ( $processor->next_declaration() && $visits < 10 ) {
+			++$visits;
+			$this->assertTrue( $processor->append_declaration( 'x', (string) $visits ) );
+		}
+
+		$this->assertSame( 2, $visits, 'Expected the loop to visit the two declarations of the constructor\'s text.' );
+		$this->assertSame( 'a: b; c: d; x: 1; x: 2;', $processor->get_updated_style() );
 	}
 
 	/**
@@ -1179,7 +1208,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::get_property_name
 	 * @covers ::set_value
 	 */
-	public function test_append_declaration_preserves_exhausted_cursor_until_it_advances() {
+	public function test_append_declaration_leaves_an_exhausted_cursor_exhausted() {
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: red;' );
 
 		$this->assertTrue( $processor->next_declaration() );
@@ -1190,9 +1219,11 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$this->assertNull( $processor->is_important() );
 		$this->assertFalse( $processor->set_value( 'green' ) );
 
-		$this->assertTrue( $processor->next_declaration() );
-		$this->assertSame( 'background', $processor->get_property_name() );
+		$this->assertFalse( $processor->next_declaration() );
 		$this->assertSame( 'color: red; background: white;', $processor->get_updated_style() );
+
+		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$this->assertTrue( $reread->next_declaration( 'background' ) );
 	}
 
 	/**
@@ -1266,13 +1297,15 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 */
 	public static function data_styles_ending_inside_a_string_or_comment(): array {
 		return array(
-			'comment inside an open function' => array( 'color: var(--x;/*keep', 'color: var(--x;/*keep*/); background: white;' ),
-			'comment after a declaration'     => array( 'color: red /* keep', 'color: red /* keep*/; background: white;' ),
-			'comment ending in a slash'       => array( 'color: red /*/', 'color: red /*/*/; background: white;' ),
-			'comment ending in a backslash'   => array( 'color: red /* \\', 'color: red /* \\*/; background: white;' ),
-			'double-quoted string'            => array( 'font-family: "a', 'font-family: "a"; background: white;' ),
-			'single-quoted string'            => array( "font-family: 'a", "font-family: 'a'; background: white;" ),
-			'string inside an open function'  => array( 'width: var(--x, "a', 'width: var(--x, "a"); background: white;' ),
+			'comment inside an open function'          => array( 'color: var(--x;/*keep', 'color: var(--x;/*keep*/); background: white;' ),
+			'comment after a declaration'              => array( 'color: red /* a', 'color: red; background: white;' ),
+			'comment ending in a slash'                => array( 'color: red /*/', 'color: red; background: white;' ),
+			'comment ending in a backslash'            => array( 'color: red /* \\', 'color: red; background: white;' ),
+			'comment in a value ending in a slash'     => array( 'width: f(x /*/', 'width: f(x /*/*/); background: white;' ),
+			'comment in a value ending in a backslash' => array( 'width: f(x /* \\', 'width: f(x /* \\*/); background: white;' ),
+			'double-quoted string'                     => array( 'font-family: "a', 'font-family: "a"; background: white;' ),
+			'single-quoted string'                     => array( "font-family: 'a", "font-family: 'a'; background: white;" ),
+			'string inside an open function'           => array( 'width: var(--x, "a', 'width: var(--x, "a"); background: white;' ),
 		);
 	}
 
@@ -1287,7 +1320,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertTrue( $processor->set_important( true ) );
-		$this->assertSame( 'font-family: "a" !important', $processor->get_updated_style() );
+		$this->assertSame( 'font-family: "a" !important;', $processor->get_updated_style() );
 	}
 
 	/**
@@ -1298,22 +1331,87 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 *
 	 * @param string $style Style text.
 	 */
-	public function test_append_declaration_rejects_eof_repairs_that_cannot_be_precise( string $style ) {
+	public function test_append_declaration_closes_a_last_declaration_that_ends_in_a_backslash( string $style, string $expected ) {
 		$processor = new WP_HTML_Style_Attribute_Processor( $style );
 
-		$this->assertFalse( $processor->append_declaration( 'background', 'white' ) );
-		$this->assertSame( $style, $processor->get_updated_style() );
+		$this->assertTrue( $processor->append_declaration( 'background', 'white' ) );
+		$this->assertSame( $expected, $processor->get_updated_style() );
 	}
 
 	/**
 	 * Data provider.
 	 *
-	 * @return array<string, array{string}>
+	 * A `\` at the end of an identifier or URL reads as U+FFFD, so the
+	 * declaration is written from its tokens. A `\` at the end of a string
+	 * adds nothing to it, so it is dropped.
+	 *
+	 * @return array<string, array{string, string}>
 	 */
 	public static function data_styles_ending_in_a_backslash(): array {
 		return array(
-			'backslash after an ident'  => array( 'color: x\\' ),
-			'backslash inside a string' => array( 'content: "a\\' ),
+			'backslash after an ident'            => array( 'color: x\\', "color: x\u{FFFD}; background: white;" ),
+			'backslash inside a string'           => array( 'content: "a\\', 'content: "a"; background: white;' ),
+			'escaped backslash inside a string'   => array( 'content: "a\\\\', 'content: "a\\\\"; background: white;' ),
+			'backslash inside a url'              => array( 'background: url(a\\', "background: url(a\u{FFFD}); background: white;" ),
+			'backslash after an ident in a block' => array( 'width: calc(1px + x\\', "width: calc(1px + x\u{FFFD}); background: white;" ),
+		);
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::get_updated_style
+	 * @covers ::append_declaration
+	 * @covers ::remove_declaration
+	 * @covers ::set_important
+	 * @covers ::set_value
+	 *
+	 * @dataProvider data_edits_and_declaration_blocks
+	 *
+	 * @param string  $style      Style text.
+	 * @param array[] $operations Method name and arguments of each call. Every call must return true.
+	 * @param string  $expected   Updated style text.
+	 */
+	public function test_edits_write_the_style_as_a_declaration_block( string $style, array $operations, string $expected ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+
+		foreach ( $operations as $operation ) {
+			$method = array_shift( $operation );
+			$this->assertTrue( $processor->$method( ...$operation ), "Expected {$method}() to return true." );
+		}
+
+		$this->assertSame( $expected, $processor->get_updated_style() );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{string, array[], string}>
+	 */
+	public static function data_edits_and_declaration_blocks(): array {
+		$remove_first = array( array( 'next_declaration' ), array( 'remove_declaration' ) );
+		$append       = array( array( 'append_declaration', 'e', 'f' ) );
+
+		return array(
+			'comments and skipped text between declarations' => array( '/* a */ color: red /* b */ ;  }x;  width: 1px', $remove_first, 'width: 1px;' ),
+			'an at-rule'                            => array( '@media x { a: b } color: red; width: 1px', $remove_first, 'width: 1px;' ),
+			'a comment inside a value'              => array( 'color: red; margin: 1px /* a */ 2px', $remove_first, 'margin: 1px /* a */ 2px;' ),
+			'a declaration CSS drops'               => array( 'color: red; width: 1px ); top: 0', $remove_first, 'top: 0;' ),
+			'a last declaration with a bad string'  => array( "color: red; top: 0; font: \"a\nb", $remove_first, 'top: 0;' ),
+			'an earlier declaration with a bad url' => array( 'a: url(x y); b: c', $append, 'b: c; e: f;' ),
+			'skipped text at the end'               => array( 'a: b; }x', $append, 'a: b; e: f;' ),
+			'an at-rule block left open'            => array( 'a: b; @x { y', $append, 'a: b; e: f;' ),
+			'every declaration removed'             => array(
+				'/* a */ color: red; }x; width: 1px',
+				array( array( 'next_declaration' ), array( 'remove_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				'',
+			),
+			'a comment left open in a block'        => array( '--a: f(x /* c', $append, '--a: f(x /* c*/); e: f;' ),
+			'a string left open, then edited'       => array(
+				'a: "x',
+				array( array( 'next_declaration' ), array( 'append_declaration', 'e', 'f' ), array( 'set_value', 'y' ) ),
+				'a: y; e: f;',
+			),
 		);
 	}
 

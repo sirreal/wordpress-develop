@@ -95,7 +95,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor_Memory extends WP_UnitTestCase
 			// 300 KB of `a:;`: 100,000 declarations of 3 bytes, the shortest a declaration can be.
 			'100,000 empty declarations'                 => array( str_repeat( 'a:;', 100000 ), 'count', 100000 ),
 			// 300 KB: `color: red; ` and 25,000 `width: 1px; `; setting `blue` changes only the first declaration.
-			'set the first value of 25,001 declarations' => array( 'color: red; ' . $filler, 'set_value', 'color: blue; ' . $filler ),
+			'set the first value of 25,001 declarations' => array( 'color: red; ' . $filler, 'set_value', 'color: blue; ' . rtrim( $filler ) ),
 		);
 	}
 
