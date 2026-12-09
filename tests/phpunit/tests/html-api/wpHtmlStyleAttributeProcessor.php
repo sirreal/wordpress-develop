@@ -938,62 +938,107 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$open  = 'color: red; width: calc(1px + var(--gap';
 
 		return array(
-			'set_value() on the first declaration'      => array(
+			'set_value() on the first declaration'       => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'set_value', 'rgb(1 2 3 / 50%)' ) ),
 				0,
 			),
-			'set_value() on a middle declaration'       => array(
+			'set_value() on a middle declaration'        => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'set_value', 'calc(100% - 2 * var(--gap, 10px))', false ) ),
 				1,
 			),
-			'set_important() adds the priority'         => array(
+			'set_important() adds the priority'          => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'set_important', true ) ),
 				0,
 			),
-			'set_important() removes the priority'      => array(
+			'set_important() removes the priority'       => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'set_important', false ) ),
 				1,
 			),
-			'set_important() closes blocks open at EOF' => array(
+			'set_important() closes blocks open at EOF'  => array(
 				$open,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'set_important', true ) ),
 				1,
 			),
-			'remove_declaration() on the first'         => array(
+			'remove_declaration() on the first'          => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'remove_declaration' ) ),
 				0,
 			),
-			'remove_declaration() on a middle one'      => array(
+			'remove_declaration() on a middle one'       => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
 				1,
 			),
-			'remove_declaration() on the last'          => array(
+			'remove_declaration() on the last'           => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'next_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
 				3,
 			),
-			'append_declaration() before the first'     => array(
+			'append_declaration() before the first'      => array(
 				$style,
 				array( array( 'append_declaration', 'padding', '1px 2px' ) ),
 				0,
 			),
-			'append_declaration() on a declaration'     => array(
+			'append_declaration() on a declaration'      => array(
 				$style,
 				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'append_declaration', 'padding', '1px 2px', true ) ),
 				1,
 			),
-			'append_declaration() closes blocks at EOF' => array(
+			'append_declaration() closes blocks at EOF'  => array(
 				$open,
 				array( array( 'append_declaration', 'padding', '1px 2px' ) ),
 				0,
 			),
-			'mixed calls'                               => array(
+			'remove_declaration() on two in a row'       => array(
+				'a:b; c:d; e:f',
+				array( array( 'next_declaration' ), array( 'remove_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				0,
+			),
+			'remove_declaration() with mixed whitespace' => array(
+				"a:b;\n  c:d ;\t e:f  ",
+				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				1,
+			),
+			'remove_declaration() after an at-rule'      => array(
+				'@x{} a: b; c: d',
+				array( array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				0,
+			),
+			'remove_declaration() after skipped text'    => array(
+				'}x; a: b; c: d',
+				array( array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				0,
+			),
+			'remove_declaration() after a comment'       => array(
+				'a: b;/**/c: d;/**/e: f',
+				array( array( 'next_declaration' ), array( 'next_declaration' ), array( 'remove_declaration' ) ),
+				1,
+			),
+			'set_value() then set_important()'           => array(
+				'a: b; c: d',
+				array( array( 'next_declaration' ), array( 'set_value', 'y' ), array( 'set_important', true ) ),
+				0,
+			),
+			'set_value() then remove_declaration()'      => array(
+				'a: b; c: d',
+				array( array( 'next_declaration' ), array( 'set_value', 'y' ), array( 'remove_declaration' ) ),
+				0,
+			),
+			'set_important() on and off'                 => array(
+				'a: b; c: d',
+				array( array( 'next_declaration' ), array( 'set_important', true ), array( 'set_important', false ) ),
+				0,
+			),
+			'set_important() off after a backslash'      => array(
+				"--x: a\\\n!important; b: c",
+				array( array( 'next_declaration' ), array( 'set_important', false ) ),
+				0,
+			),
+			'mixed calls'                                => array(
 				$style,
 				array(
 					array( 'next_declaration' ),
@@ -1658,6 +1703,8 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 			'eof url escaped end'             => array( 'url(foo\\' ),
 			'eof url apparent end escaped'    => array( 'url(foo\\)' ),
 			'eof escape'                      => array( 'red\\' ),
+			'eof block'                       => array( 'calc(1px' ),
+			'eof comment after a value'       => array( 'red /*' ),
 		);
 	}
 }
