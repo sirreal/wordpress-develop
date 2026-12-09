@@ -1090,6 +1090,69 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	/**
 	 * @ticket 65738
 	 *
+	 * @covers ::set_important
+	 * @covers ::get_updated_style
+	 *
+	 * @dataProvider data_set_important_declarations
+	 *
+	 * @param string $style     Style whose first declaration's priority is changed.
+	 * @param bool   $important Requested priority.
+	 * @param string $expected  Updated style text.
+	 */
+	public function test_set_important_writes_a_declaration_that_reads_back_with_the_requested_priority( string $style, bool $important, string $expected ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$name  = $processor->get_property_name();
+		$value = WP_CSS_Token_Serializer::serialize( $processor->get_value_tokens() );
+		$this->assertTrue( $processor->set_important( $important ) );
+		$this->assertSame( $expected, $processor->get_updated_style() );
+
+		$reread = new WP_HTML_Style_Attribute_Processor( $processor->get_updated_style() );
+		$this->assertTrue( $reread->next_declaration() );
+		$this->assertSame( $name, $reread->get_property_name(), 'Expected the same name.' );
+		$this->assertSame( $important, $reread->is_important(), 'Expected the requested priority.' );
+		$this->assertSame( $value, WP_CSS_Token_Serializer::serialize( $reread->get_value_tokens() ), 'Expected the same value.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * A declaration that ends in an escape at the end of the style is written
+	 * from its tokens, so its name is written by escape_ident(). NUL and
+	 * invalid UTF-8 in a name read as U+FFFD.
+	 *
+	 * @return array<string, array{string, bool, string}>
+	 */
+	public static function data_set_important_declarations(): array {
+		return array(
+			'escaped name, written from tokens'         => array( 'w\\69 dth: 1px\\', true, "width: 1px\u{FFFD} !important;" ),
+			'NUL name, written from tokens'             => array( "\0: b\\", true, "\u{FFFD}: b\u{FFFD} !important;" ),
+			'invalid UTF-8 name, written from tokens'   => array( "\xFF: b\\", true, "\u{FFFD}: b\u{FFFD} !important;" ),
+			'truncated UTF-8 name, written from tokens' => array( "a\xC3: b\\", true, "a\u{FFFD}: b\u{FFFD} !important;" ),
+			'escaped invalid UTF-8 in a name'           => array( "a\\\xFF: b\\", true, "a\u{FFFD}: b\u{FFFD} !important;" ),
+			'invalid UTF-8 custom property name'        => array( "--\xFF: b\\", true, "--\u{FFFD}: b\u{FFFD} !important;" ),
+			'escaped name, priority removed'            => array( 'w\\69 dth: 1px !important; c: d', false, 'w\\69 dth: 1px; c: d;' ),
+			'NUL name, priority removed'                => array( "\0: b !important; c: d", false, "\0: b; c: d;" ),
+			'invalid UTF-8 name, priority removed'      => array( "\xFF: b!important; c: d", false, "\xFF: b; c: d;" ),
+			'URL ending in an escape at the end'        => array( 'background: url(x\\', true, "background: url(x\u{FFFD}) !important;" ),
+			'URL with whitespace ending in an escape'   => array( 'background: url( x\\', true, "background: url(x\u{FFFD}) !important;" ),
+			'ident right before the priority'           => array( 'a: b!important; c: d', false, 'a: b; c: d;' ),
+			'dimension right before the priority'       => array( 'a: 1px!important', false, 'a: 1px;' ),
+			'string right before the priority'          => array( 'a: "s"!important', false, 'a: "s";' ),
+			'function right before the priority'        => array( 'a: f(x)!important; c: d', false, 'a: f(x); c: d;' ),
+			'URL right before the priority'             => array( 'a: url(x)!important', false, 'a: url(x);' ),
+			'hash right before the priority'            => array( 'a: #a!important', false, 'a: #a;' ),
+			'open comment after the value'              => array( 'a: b /* c', true, 'a: b !important;' ),
+			'open comment right after the value'        => array( 'a: b/* c', true, 'a: b !important;' ),
+			'open comment ending in a backslash'        => array( 'a: f(b) /* c \\', true, 'a: f(b) !important;' ),
+			'open comment after the priority'           => array( 'a: b !important /* c', false, 'a: b;' ),
+		);
+	}
+
+	/**
+	 * @ticket 65738
+	 *
 	 * @covers ::next_declaration
 	 * @covers ::get_last_error
 	 * @covers ::get_updated_style
@@ -1242,6 +1305,56 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 		$this->assertTrue( $processor->append_declaration( 'g', 'h' ) );
 		$this->assertStringEndsWith( '; e: f; g: h;', $processor->get_updated_style() );
 		$this->assertNull( $processor->get_last_error() );
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::append_declaration
+	 * @covers ::get_last_error
+	 * @covers ::get_updated_style
+	 *
+	 * @dataProvider data_rests_of_the_style_around_max_nesting_depth_bytes
+	 *
+	 * @param string $style        Style to append to.
+	 * @param int    $declarations Number of declarations to read before appending.
+	 * @param bool   $is_accepted  Whether the append is accepted.
+	 */
+	public function test_an_append_depends_on_the_blocks_the_rest_of_the_style_opens( string $style, int $declarations, bool $is_accepted ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+		for ( $i = 0; $i < $declarations; $i++ ) {
+			$this->assertTrue( $processor->next_declaration() );
+		}
+
+		$this->assertSame( $is_accepted, $processor->append_declaration( 'e', 'f' ) );
+		$this->assertNull( $processor->get_last_error(), 'Expected the processor not to stop before the cursor reaches the deep text.' );
+		if ( $is_accepted ) {
+			$this->assertStringEndsWith( 'e: f;', $processor->get_updated_style() );
+		} else {
+			$this->assertSame( $style, $processor->get_updated_style() );
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * The style after the cursor is MAX_NESTING_DEPTH bytes (the limit), one
+	 * byte over, or longer.
+	 *
+	 * @return array<string, array{string, int, bool}>
+	 */
+	public static function data_rests_of_the_style_around_max_nesting_depth_bytes(): array {
+		$depth = WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH;
+
+		return array(
+			'limit bytes, each opening a block'       => array( str_repeat( '(', $depth ), 0, true ),
+			'limit bytes after a declaration'         => array( 'a: b;' . str_repeat( '(', $depth ), 1, true ),
+			'one byte over, each opening a block'     => array( str_repeat( '(', $depth + 1 ), 0, false ),
+			'one byte over after a declaration'       => array( 'a: b;' . str_repeat( '(', $depth + 1 ), 1, false ),
+			'one byte over, within the limit'         => array( str_repeat( '(', $depth ) . ' ', 0, true ),
+			'longer, within the limit'                => array( 'a: b; ' . str_repeat( '[', $depth ), 0, true ),
+			'longer, past the limit after the cursor' => array( 'a: b; c: d; width: ' . str_repeat( '(', $depth + 1 ), 1, false ),
+		);
 	}
 
 	/**

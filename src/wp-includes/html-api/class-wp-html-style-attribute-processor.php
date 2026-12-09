@@ -541,12 +541,13 @@ class WP_HTML_Style_Attribute_Processor {
 	 * Adding the priority writes ` !important` before the declaration's
 	 * final `;`. Removing it ends the declaration after its value.
 	 *
-	 * On a declaration, the call always succeeds. The text before the
-	 * inserted ` !important` or `;` ends in a token that the next character
-	 * does not extend: text left open at the end of the style is closed
-	 * first, a token that ends in an escape at the end of the style is
-	 * written from its tokens, and a value that ends in a `\` delim keeps the
-	 * newline after the `\`.
+	 * On a declaration, the call always succeeds, and the new text reads as a
+	 * declaration with the same name and value and the requested priority.
+	 * The text before the inserted ` !important` or `;` ends in a token that
+	 * the next character does not extend: text left open at the end of the
+	 * style is closed first, a token that ends in an escape at the end of the
+	 * style is written from its tokens, and a value that ends in a `\` delim
+	 * keeps the newline after the `\`.
 	 *
 	 * @since 7.3.0
 	 *
@@ -564,19 +565,15 @@ class WP_HTML_Style_Attribute_Processor {
 			return true;
 		}
 
-		$source  = $this->current_text ?? $this->style;
-		$written = $this->get_declaration_text( $declaration, $source );
-		$text    = $important
-			? substr( $written, 0, -1 ) . ' !important;'
+		$source = $this->current_text ?? $this->style;
+		$text   = $important
+			? substr( $this->get_declaration_text( $declaration, $source ), 0, -1 ) . ' !important;'
 			: substr( $source, $declaration['name_start'], $declaration['value_end'] - $declaration['name_start'] ) . $declaration['value_closer'] . ';';
 
-		$parsed_written = $this->parse_declaration_text( $written );
-		$value          = null === $parsed_written
-			? $this->get_serialized_value( $declaration, $source )
-			: $this->get_serialized_value( $parsed_written, $written );
+		$updated = $this->scan_declaration( WP_CSS_Token_Processor::create( $text ), $text );
 
-		$updated = $this->parse_declaration_text( $text );
-		if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, $value ) ) {
+		// The new text must read as a declaration.
+		if ( null === $updated ) {
 			return false;
 		}
 
@@ -618,10 +615,12 @@ class WP_HTML_Style_Attribute_Processor {
 	 * The cursor does not visit appended declarations. To read them, create
 	 * a processor for the text get_updated_style() returns.
 	 *
-	 * The first append reads the style after the cursor to its end, keeping
-	 * no tokens. When that text opens more than MAX_NESTING_DEPTH blocks at
-	 * once, this and every later append return false and append nothing.
-	 * The processor does not stop until the cursor or get_updated_style()
+	 * When the style after the cursor is longer than MAX_NESTING_DEPTH
+	 * bytes, the first append reads it to its end, keeping no tokens. A
+	 * shorter text is not read, since each block it opens takes at least one
+	 * byte. When the text opens more than MAX_NESTING_DEPTH blocks at once,
+	 * this and every later append return false and append nothing. The
+	 * processor does not stop until the cursor or get_updated_style()
 	 * reaches that text. An append that returns true is in the output of
 	 * get_updated_style().
 	 *
@@ -789,7 +788,8 @@ class WP_HTML_Style_Attribute_Processor {
 	/**
 	 * Checks whether the style after the cursor stays within the depth limit.
 	 *
-	 * Reads the rest of the style once, keeping no tokens.
+	 * Reads the rest of the style once, keeping no tokens, when it is longer
+	 * than MAX_NESTING_DEPTH bytes.
 	 *
 	 * @since 7.3.0
 	 * @ignore
@@ -799,14 +799,19 @@ class WP_HTML_Style_Attribute_Processor {
 	private function is_rest_within_limit(): bool {
 		if ( null === $this->is_rest_within_limit ) {
 			$length = strlen( $this->style ) - $this->cursor_at;
-			if ( $length > 0 ) {
-				$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $this->cursor_at, $length );
-				while ( null !== $this->scan_declaration( $processor, $this->style ) ) {
-					continue;
-				}
+
+			// Text of at most MAX_NESTING_DEPTH bytes cannot open more blocks than that.
+			if ( $length <= self::MAX_NESTING_DEPTH ) {
+				$this->is_rest_within_limit = true;
+				return true;
 			}
 
-			$this->is_rest_within_limit = $length <= 0 || null === $this->limit_at;
+			$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $this->cursor_at, $length );
+			while ( null !== $this->scan_declaration( $processor, $this->style ) ) {
+				continue;
+			}
+
+			$this->is_rest_within_limit = null === $this->limit_at;
 		}
 
 		return $this->is_rest_within_limit;
@@ -1293,34 +1298,12 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
-	 * Checks the name, priority and value a parsed declaration has.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param array  $declaration Declaration from parse_declaration_text().
-	 * @phpstan-param Declaration $declaration
-	 * @param string $text        Declaration text.
-	 * @param string $name        Expected property name.
-	 * @param bool   $important   Expected priority.
-	 * @param string $value       Expected value as serialize_declaration() writes it.
-	 * @return bool Whether the declaration has the expected name, priority and value.
-	 */
-	private function is_declaration( array $declaration, string $text, string $name, bool $important, string $value ): bool {
-		return (
-			$declaration['name'] === $name &&
-			( null !== $declaration['important_start'] ) === $important &&
-			$this->get_serialized_value( $declaration, $text ) === $value
-		);
-	}
-
-	/**
 	 * Makes a declaration the current one after an edit.
 	 *
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param array  $declaration Declaration from parse_declaration_text().
+	 * @param array  $declaration Declaration from scan_declaration() over the text.
 	 * @phpstan-param Declaration $declaration
 	 * @param string $text        Declaration text.
 	 */
