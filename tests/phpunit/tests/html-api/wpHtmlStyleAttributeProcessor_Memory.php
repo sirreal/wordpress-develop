@@ -114,8 +114,10 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor_Memory extends WP_UnitTestCase
 		return array(
 			// 300 KB of `a `: one long run of tokens that forms no declaration.
 			'300 KB of tokens and no declarations'       => array( str_repeat( 'a ', 150000 ), 'count', 0 ),
-			// One declaration whose value opens 100,000 nested blocks that end at the end of the style.
-			'one declaration with 100,000 unclosed ( blocks' => array( 'max-width:' . str_repeat( '(', 100000 ), 'count', 1 ),
+			// One declaration whose value opens 10,000 nested blocks, the most the processor reads, that end at the end of the style.
+			'one declaration with 10,000 unclosed ( blocks' => array( 'max-width:' . str_repeat( '(', 10000 ), 'count', 1 ),
+			// 100,000 nested blocks: the processor stops at the 10,001st and reads no declaration.
+			'one declaration with 100,000 unclosed ( blocks' => array( 'max-width:' . str_repeat( '(', 100000 ), 'count', 0 ),
 			// 300 KB of `a:;`: 100,000 declarations of 3 bytes, the shortest a declaration can be.
 			'100,000 empty declarations'                 => array( str_repeat( 'a:;', 100000 ), 'count', 100000 ),
 			// 300 KB: `color: red; ` and 25,000 `width: 1px; `; setting `blue` changes only the first declaration.

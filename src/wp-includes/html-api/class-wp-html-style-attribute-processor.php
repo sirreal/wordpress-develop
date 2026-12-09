@@ -138,6 +138,27 @@ class WP_HTML_Style_Attribute_Processor {
 	);
 
 	/**
+	 * Most blocks the processor reads open at once.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @var int
+	 */
+	const MAX_NESTING_DEPTH = 10000;
+
+	/**
+	 * Indicates that the style opens more than MAX_NESTING_DEPTH blocks at
+	 * once, and the processor has stopped.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_HTML_Style_Attribute_Processor::get_last_error()
+	 *
+	 * @var string
+	 */
+	const ERROR_EXCEEDED_MAX_NESTING_DEPTH = 'exceeded-max-nesting-depth';
+
+	/**
 	 * Decoded style attribute value.
 	 *
 	 * @since 7.3.0
@@ -206,6 +227,16 @@ class WP_HTML_Style_Attribute_Processor {
 	private $output = null;
 
 	/**
+	 * Why the processor stopped, or null when it has not.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @var string|null
+	 */
+	private $last_error = null;
+
+	/**
 	 * Appended declarations, separated by a space.
 	 *
 	 * @since 7.3.0
@@ -246,12 +277,20 @@ class WP_HTML_Style_Attribute_Processor {
 	 * The cursor reads the style passed to the constructor. It does not visit
 	 * declarations added by append_declaration().
 	 *
+	 * When the style opens more than MAX_NESTING_DEPTH blocks at once, the
+	 * processor stops: this and every later call return false, and
+	 * get_last_error() returns ERROR_EXCEEDED_MAX_NESTING_DEPTH.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param string|null $property_name Optional declaration property name to match.
 	 * @return bool Whether a matching declaration was found.
 	 */
 	public function next_declaration( ?string $property_name = null ): bool {
+		if ( null !== $this->last_error ) {
+			return false;
+		}
+
 		if ( null !== $this->current ) {
 			if ( null !== $this->output ) {
 				self::join( $this->output, $this->get_declaration_text( $this->current, $this->current_text ?? $this->style ) );
@@ -492,6 +531,7 @@ class WP_HTML_Style_Attribute_Processor {
 	 */
 	public function append_declaration( string $property_name, string $value, bool $important = false ): bool {
 		if (
+			null !== $this->last_error ||
 			'' === trim( $value, self::WHITESPACE ) ||
 			! $this->is_valid_property_name( $property_name ) ||
 			! $this->is_valid_declaration_value( $value )
@@ -545,6 +585,10 @@ class WP_HTML_Style_Attribute_Processor {
 	 * declaration's text. When every declaration is removed, the result is
 	 * an empty string.
 	 *
+	 * After the processor stops, this is the style passed to the constructor
+	 * when nothing was edited, and an empty string otherwise. See
+	 * get_last_error().
+	 *
 	 * @since 7.3.0
 	 *
 	 * @return string Updated decoded CSS text value for the style attribute.
@@ -552,6 +596,10 @@ class WP_HTML_Style_Attribute_Processor {
 	public function get_updated_style(): string {
 		if ( null === $this->output ) {
 			return $this->style;
+		}
+
+		if ( null !== $this->last_error ) {
+			return '';
 		}
 
 		$style = $this->output;
@@ -566,6 +614,10 @@ class WP_HTML_Style_Attribute_Processor {
 			while ( null !== ( $declaration = $this->scan_declaration( $processor, $this->style ) ) ) {
 				self::join( $style, $this->get_declaration_text( $declaration, $this->style ) );
 			}
+
+			if ( null !== $this->last_error ) {
+				return '';
+			}
 		}
 
 		if ( '' !== $this->appended ) {
@@ -573,6 +625,30 @@ class WP_HTML_Style_Attribute_Processor {
 		}
 
 		return $style;
+	}
+
+	/**
+	 * Returns why the processor stopped, if it did.
+	 *
+	 * The processor stops when the style opens more than MAX_NESTING_DEPTH
+	 * blocks at once. After that, next_declaration() and the edits return
+	 * false. get_updated_style() returns the style unchanged when nothing was
+	 * edited, and an empty string otherwise.
+	 *
+	 * Example:
+	 *
+	 *     $styles = new WP_HTML_Style_Attribute_Processor( 'width: ' . str_repeat( '(', 10001 ) );
+	 *     false === $styles->next_declaration();
+	 *     WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH === $styles->get_last_error();
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH
+	 *
+	 * @return string|null The error, or null when the processor has not stopped.
+	 */
+	public function get_last_error(): ?string {
+		return $this->last_error;
 	}
 
 	/**
@@ -758,6 +834,10 @@ class WP_HTML_Style_Attribute_Processor {
 				}
 
 				if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
+					if ( self::MAX_NESTING_DEPTH === $depth ) {
+						$this->last_error = self::ERROR_EXCEEDED_MAX_NESTING_DEPTH;
+						return null;
+					}
 					$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
 					++$depth;
 				} elseif ( isset( self::CLOSING_CHARACTERS[ $type ] ) ) {
@@ -1024,7 +1104,8 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @ignore
 	 *
 	 * @param string $text Declaration text.
-	 * @return array|null Declaration from scan_declaration(), or null when the text is not one closed declaration.	 * @phpstan-return Declaration|null
+	 * @return array|null Declaration from scan_declaration(), or null when the text is not one closed declaration.
+	 * @phpstan-return Declaration|null
 	 */
 	private function parse_declaration_text( string $text ): ?array {
 		$declaration = $this->scan_declaration( WP_CSS_Token_Processor::create( $text ), $text );
@@ -1361,6 +1442,9 @@ class WP_HTML_Style_Attribute_Processor {
 
 				default:
 					if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
+						if ( self::MAX_NESTING_DEPTH === $depth ) {
+							return false;
+						}
 						$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
 						++$depth;
 					}
