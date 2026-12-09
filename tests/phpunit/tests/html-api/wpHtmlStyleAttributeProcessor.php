@@ -1010,6 +1010,56 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	/**
 	 * @ticket 65738
 	 *
+	 * @covers ::append_declaration
+	 * @covers ::get_last_error
+	 * @covers ::get_updated_style
+	 *
+	 * @dataProvider data_rests_of_the_style_around_max_nesting_depth_bytes
+	 *
+	 * @param string $style        Style to append to.
+	 * @param int    $declarations Number of declarations to read before appending.
+	 * @param bool   $is_accepted  Whether the append is accepted.
+	 */
+	public function test_an_append_depends_on_the_blocks_the_rest_of_the_style_opens( string $style, int $declarations, bool $is_accepted ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+		for ( $i = 0; $i < $declarations; $i++ ) {
+			$this->assertTrue( $processor->next_declaration() );
+		}
+
+		$this->assertSame( $is_accepted, $processor->append_declaration( 'e', 'f' ) );
+		$this->assertNull( $processor->get_last_error(), 'Expected the processor not to stop before the cursor reaches the deep text.' );
+		if ( $is_accepted ) {
+			$this->assertStringEndsWith( 'e: f;', $processor->get_updated_style() );
+		} else {
+			$this->assertSame( $style, $processor->get_updated_style() );
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * The style after the cursor is MAX_NESTING_DEPTH bytes (the limit), one
+	 * byte over, or longer.
+	 *
+	 * @return array<string, array{string, int, bool}>
+	 */
+	public static function data_rests_of_the_style_around_max_nesting_depth_bytes(): array {
+		$depth = WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH;
+
+		return array(
+			'limit bytes, each opening a block'       => array( str_repeat( '(', $depth ), 0, true ),
+			'limit bytes after a declaration'         => array( 'a: b;' . str_repeat( '(', $depth ), 1, true ),
+			'one byte over, each opening a block'     => array( str_repeat( '(', $depth + 1 ), 0, false ),
+			'one byte over after a declaration'       => array( 'a: b;' . str_repeat( '(', $depth + 1 ), 1, false ),
+			'one byte over, within the limit'         => array( str_repeat( '(', $depth ) . ' ', 0, true ),
+			'longer, within the limit'                => array( 'a: b; ' . str_repeat( '[', $depth ), 0, true ),
+			'longer, past the limit after the cursor' => array( 'a: b; c: d; width: ' . str_repeat( '(', $depth + 1 ), 1, false ),
+		);
+	}
+
+	/**
+	 * @ticket 65738
+	 *
 	 * @covers ::set_value
 	 * @covers ::append_declaration
 	 * @covers ::get_last_error

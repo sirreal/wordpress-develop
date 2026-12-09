@@ -556,10 +556,12 @@ class WP_HTML_Style_Attribute_Processor {
 	 * The cursor does not visit appended declarations. To read them, create
 	 * a processor for the text get_updated_style() returns.
 	 *
-	 * The first append reads the style after the cursor to its end, keeping
-	 * no tokens. When that text opens more than MAX_NESTING_DEPTH blocks at
-	 * once, this and every later append return false and append nothing.
-	 * The processor does not stop until the cursor or get_updated_style()
+	 * When the style after the cursor is longer than MAX_NESTING_DEPTH
+	 * bytes, the first append reads it to its end, keeping no tokens. A
+	 * shorter text is not read, since each block it opens takes at least one
+	 * byte. When the text opens more than MAX_NESTING_DEPTH blocks at once,
+	 * this and every later append return false and append nothing. The
+	 * processor does not stop until the cursor or get_updated_style()
 	 * reaches that text. An append that returns true is in the output of
 	 * get_updated_style().
 	 *
@@ -727,7 +729,8 @@ class WP_HTML_Style_Attribute_Processor {
 	/**
 	 * Checks whether the style after the cursor stays within the depth limit.
 	 *
-	 * Reads the rest of the style once, keeping no tokens.
+	 * Reads the rest of the style once, keeping no tokens, when it is longer
+	 * than MAX_NESTING_DEPTH bytes.
 	 *
 	 * @since 7.3.0
 	 * @ignore
@@ -737,14 +740,19 @@ class WP_HTML_Style_Attribute_Processor {
 	private function is_rest_within_limit(): bool {
 		if ( null === $this->is_rest_within_limit ) {
 			$length = strlen( $this->style ) - $this->cursor_at;
-			if ( $length > 0 ) {
-				$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $this->cursor_at, $length );
-				while ( null !== $this->scan_declaration( $processor, $this->style ) ) {
-					continue;
-				}
+
+			// Text of at most MAX_NESTING_DEPTH bytes cannot open more blocks than that.
+			if ( $length <= self::MAX_NESTING_DEPTH ) {
+				$this->is_rest_within_limit = true;
+				return true;
 			}
 
-			$this->is_rest_within_limit = $length <= 0 || null === $this->limit_at;
+			$processor = WP_CSS_Token_Processor::create( $this->style )->create_range_processor( $this->cursor_at, $length );
+			while ( null !== $this->scan_declaration( $processor, $this->style ) ) {
+				continue;
+			}
+
+			$this->is_rest_within_limit = null === $this->limit_at;
 		}
 
 		return $this->is_rest_within_limit;
