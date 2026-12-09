@@ -83,7 +83,7 @@ do_action( 'rss_tag_pre', 'atom' );
 		<published><?php echo get_post_time( 'Y-m-d\TH:i:s\Z', true ); ?></published>
 		<?php the_category_rss( 'atom' ); ?>
 
-		<summary type="<?php html_type_rss(); ?>"><![CDATA[<?php the_excerpt_rss(); ?>]]></summary>
+		<summary type="<?php html_type_rss(); ?>"><![CDATA[<?php echo esc_cdata( get_the_excerpt_rss() ); ?>]]></summary>
 
 		<?php if ( ! get_option( 'rss_use_excerpt' ) ) : ?>
 			<content type="<?php html_type_rss(); ?>" xml:base="<?php the_permalink_rss(); ?>"><![CDATA[<?php the_content_feed( 'atom' ); ?>]]></content>

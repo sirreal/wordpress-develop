@@ -4926,6 +4926,31 @@ EOF;
 }
 
 /**
+ * Prepares text for output inside an XML CDATA section.
+ *
+ * A CDATA section ends at the first `]]>`, so text containing that sequence
+ * ends the section early and the XML parser reads the rest as markup. This
+ * splits each `]]>` across two CDATA sections: the first ends after `]]` and
+ * the next begins with `>`. An XML parser joins the sections, so the parsed
+ * text is identical to the input.
+ *
+ * The caller prints the `<![CDATA[` and `]]>` around the returned text.
+ *
+ * Example:
+ *
+ *     echo '<![CDATA[' . esc_cdata( 'a ]]> b' ) . ']]>';
+ *     // Outputs: <![CDATA[a ]]]]><![CDATA[> b]]>
+ *
+ * @since 7.3.0
+ *
+ * @param string $text Text to print inside a CDATA section.
+ * @return string Text with each `]]>` split across two CDATA sections.
+ */
+function esc_cdata( $text ) {
+	return str_replace( ']]>', ']]]]><![CDATA[>', (string) $text );
+}
+
+/**
  * Escapes an HTML tag name.
  *
  * @since 2.5.0
