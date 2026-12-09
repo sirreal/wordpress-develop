@@ -80,6 +80,17 @@
  * set_value() keeps the declaration where it is, so a later shorthand still
  * overrides it.
  *
+ * ## Updated style
+ *
+ * Without edits, get_updated_style() returns the style unchanged. After an
+ * edit, it returns the declarations CSS keeps, each ending in `;`, separated
+ * by one space. Text CSS ignores, and comments and whitespace between
+ * declarations, are left out.
+ *
+ * The processor reads the style once, forward, and keeps only the current
+ * declaration. Its memory grows with the output and the appended
+ * declarations, not with the number of declarations it reads.
+ *
  * @since 7.3.0
  *
  * @see WP_CSS_Builder
