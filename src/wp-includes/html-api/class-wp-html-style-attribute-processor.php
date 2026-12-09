@@ -1162,22 +1162,6 @@ class WP_HTML_Style_Attribute_Processor {
 	}
 
 	/**
-	 * Checks whether a token is ignored by declaration-list grammar.
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param WP_CSS_Token $token Token.
-	 * @return bool Whether the token is ignored.
-	 */
-	private function is_ignored_token( WP_CSS_Token $token ): bool {
-		return (
-			WP_CSS_Token_Processor::TOKEN_WHITESPACE === $token->get_type() ||
-			WP_CSS_Token_Processor::TOKEN_COMMENT === $token->get_type()
-		);
-	}
-
-	/**
 	 * Formats a declaration as `name: value;` or `name: value !important;`.
 	 *
 	 * @since 7.3.0
@@ -1206,21 +1190,21 @@ class WP_HTML_Style_Attribute_Processor {
 	 */
 	private function serialize_value( string $value ): string {
 		$processor = WP_CSS_Token_Processor::create( $value );
-		$tokens    = array();
+		$start     = null;
+		$end       = 0;
 		while ( $processor->next_token() ) {
-			$tokens[] = $processor->get_token();
+			$type = $processor->get_token_type();
+			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+				$start = $start ?? $processor->get_token_start();
+				$end   = $processor->get_token_start() + $processor->get_token_length();
+			}
 		}
 
-		$start = 0;
-		$end   = count( $tokens );
-		while ( $start < $end && $this->is_ignored_token( $tokens[ $start ] ) ) {
-			++$start;
-		}
-		while ( $end > $start && $this->is_ignored_token( $tokens[ $end - 1 ] ) ) {
-			--$end;
+		if ( null === $start ) {
+			return '';
 		}
 
-		return WP_CSS_Token_Serializer::serialize( array_slice( $tokens, $start, $end - $start ) );
+		return WP_CSS_Token_Serializer::serialize( self::generate_tokens( $value, $start, $end - $start ) );
 	}
 
 	/**
@@ -1322,88 +1306,56 @@ class WP_HTML_Style_Attribute_Processor {
 			return false;
 		}
 
-		$sentinel_property = '--wp-style-attribute-processor-sentinel';
-		$processor         = WP_CSS_Token_Processor::create( $value . ';' . $sentinel_property . ':1' );
-
-		$stack            = array();
-		$top_level_tokens = array();
-		$found_sentinel   = false;
+		$css            = $value . ';--wp-style-attribute-processor-sentinel:1';
+		$processor      = WP_CSS_Token_Processor::create( $css );
+		$closers        = '';
+		$depth          = 0;
+		$has_value      = false;
+		$after_bang     = false;
+		$found_sentinel = false;
 
 		while ( $processor->next_token() ) {
-			$type = $processor->get_token_type();
+			$type  = $processor->get_token_type();
+			$start = $processor->get_token_start();
 
-			if ( empty( $stack ) && WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+			if ( 0 === $depth && WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $type && WP_CSS_Token_Processor::TOKEN_COMMENT !== $type ) {
+				// Only the `;` added after the value may end it.
 				if ( WP_CSS_Token_Processor::TOKEN_SEMICOLON === $type ) {
-					if ( strlen( $value ) !== $processor->get_token_start() ) {
-						return false;
-					}
-
-					$found_sentinel = true;
+					$found_sentinel = strlen( $value ) === $start;
 					break;
 				}
 
-				$top_level_tokens[] = array(
-					'type'  => $type,
-					'value' => $processor->get_token()->get_value(),
-				);
+				// The value must not set its own priority.
+				if ( $after_bang && WP_CSS_Token_Processor::TOKEN_IDENT === $type && 0 === strcasecmp( 'important', (string) $processor->get_token()->get_value() ) ) {
+					return false;
+				}
+
+				$after_bang = WP_CSS_Token_Processor::TOKEN_DELIM === $type && '!' === $css[ $start ];
+				$has_value  = true;
 			}
 
 			switch ( $type ) {
-				case WP_CSS_Token_Processor::TOKEN_SEMICOLON:
-					if ( empty( $stack ) ) {
-						return false;
-					}
-					break;
-
 				case WP_CSS_Token_Processor::TOKEN_BAD_STRING:
 				case WP_CSS_Token_Processor::TOKEN_BAD_URL:
 					return false;
 
-				case WP_CSS_Token_Processor::TOKEN_FUNCTION:
-				case WP_CSS_Token_Processor::TOKEN_LEFT_PAREN:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN;
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_LEFT_BRACKET:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET;
-					break;
-
-				case WP_CSS_Token_Processor::TOKEN_LEFT_BRACE:
-					$stack[] = WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE;
-					break;
-
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN:
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET:
 				case WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE:
-					if ( empty( $stack ) || array_pop( $stack ) !== $processor->get_token_type() ) {
+					if ( 0 === $depth || self::CLOSING_CHARACTERS[ $type ] !== $closers[ $depth - 1 ] ) {
 						return false;
 					}
+					--$depth;
 					break;
+
+				default:
+					if ( isset( self::BLOCK_CLOSERS[ $type ] ) ) {
+						$closers[ $depth ] = self::BLOCK_CLOSERS[ $type ];
+						++$depth;
+					}
 			}
 		}
 
-		if ( ! $found_sentinel || ! empty( $stack ) ) {
-			return false;
-		}
-
-		if ( empty( $top_level_tokens ) ) {
-			return false;
-		}
-
-		for ( $i = 1; $i < count( $top_level_tokens ); $i++ ) {
-			$token        = $top_level_tokens[ $i ];
-			$before_token = $top_level_tokens[ $i - 1 ];
-
-			if (
-				WP_CSS_Token_Processor::TOKEN_IDENT === $token['type'] &&
-				0 === strcasecmp( 'important', (string) $token['value'] ) &&
-				WP_CSS_Token_Processor::TOKEN_DELIM === $before_token['type'] &&
-				'!' === $before_token['value']
-			) {
-				return false;
-			}
-		}
-
-		return true;
+		return $found_sentinel && $has_value;
 	}
 }
