@@ -84,6 +84,7 @@ public function set_important( bool $important ): bool;
 public function remove_declaration(): bool;
 public function append_declaration( string $property_name, string $value, bool $important = false ): bool;
 public function get_updated_style(): string;
+public function get_last_error(): ?string;
 ```
 
 The processor exposes a declaration value as tokens, through
@@ -316,9 +317,51 @@ A `\` at the end of a string escapes nothing and is dropped. A `\` at the end
 of the style outside a string reads as U+FFFD, which no closing character can
 follow, so the declaration is written from its tokens.
 
-`append_declaration()` succeeds whenever the appended declaration is valid. The
-values `set_value()` and `append_declaration()` receive must be self-contained
-and are not closed this way.
+`append_declaration()` succeeds whenever the appended declaration is valid and
+the style stays within the nesting limit. The values `set_value()` and
+`append_declaration()` receive must be self-contained and are not closed this
+way.
+
+## Nesting Limit
+
+The processor reads at most `MAX_NESTING_DEPTH` (10,000) blocks open at once,
+wherever CSS opens them: values, dropped values, at-rules and ignored text.
+When `next_declaration()` or `get_updated_style()` reads text that opens more,
+the processor stops, as `WP_HTML_Processor` stops on markup it does not
+support:
+
+- `get_last_error()` returns `ERROR_EXCEEDED_MAX_NESTING_DEPTH`.
+- `next_declaration()` returns `false`, then and on every later call. The
+  getters return `null`.
+- `set_value()`, `set_important()`, `remove_declaration()` and
+  `append_declaration()` return `false`.
+- Without edits, `get_updated_style()` returns the style unchanged.
+- After an edit, `get_updated_style()` returns the updated style up to the
+  declaration, at-rule or ignored text the processor stopped in, then the
+  style from the start of that text, unchanged. That text can contain
+  declarations the processor never read.
+
+```css
+a: b; width: ((((…; c: d
+```
+
+Setting `a` to `x` gives:
+
+```css
+a: x; width: ((((…; c: d
+```
+
+The first `append_declaration()` reads the style after the cursor to its end,
+keeping no tokens. When that text opens more than `MAX_NESTING_DEPTH` blocks,
+it and every later append return `false` and append nothing; the processor
+stops when the cursor or `get_updated_style()` reaches the text. An append that
+returns `true` is in the output.
+
+A consumer that must not pass on text the processor did not read checks
+`get_last_error()` after `get_updated_style()`.
+
+A value passed to `set_value()` or `append_declaration()` may open at most
+`MAX_NESTING_DEPTH` blocks.
 
 ## Test Requirements
 
@@ -339,6 +382,9 @@ Tests should cover:
 - append behavior, duplicate appends, a cursor that never visits appended
   declarations, and empty-value rejection;
 - closing text left open at the end of the style, including a final `\`;
+- the nesting limit: reading at the limit, stopping past it, edits before the
+  stop kept with the rest of the style copied, and appends refused when the
+  rest of the style passes the limit;
 - the declaration-block output after an edit, and the unchanged style without
   one;
 - invalid fragments, comments, adjacent declarations, and removal ranges;
