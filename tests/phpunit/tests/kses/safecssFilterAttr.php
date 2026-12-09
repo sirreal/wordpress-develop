@@ -109,6 +109,29 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 	/**
 	 * @ticket 65738
 	 */
+	public function test_keeps_a_style_that_opens_max_nesting_depth_blocks() {
+		$depth = WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH;
+		$value = str_repeat( 'calc(', $depth - 1 ) . '1px' . str_repeat( ')', $depth - 1 );
+
+		$this->assertSame(
+			"color: red; width: {$value};",
+			safecss_filter_attr( "color: red; width: {$value}; height: " . str_repeat( '(', $depth ) )
+		);
+	}
+
+	/**
+	 * @ticket 65738
+	 */
+	public function test_refuses_a_style_that_opens_more_than_max_nesting_depth_blocks() {
+		$depth = WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH;
+
+		$this->assertSame( '', safecss_filter_attr( 'color: red; height: ' . str_repeat( '(', $depth + 1 ) ) );
+		$this->assertSame( '', safecss_filter_attr( 'color: red; --x: ' . str_repeat( '{', $depth + 1 ) . '; width: 1px' ) );
+	}
+
+	/**
+	 * @ticket 65738
+	 */
 	public function test_color_functions_gradients_and_urls_are_allowed_on_every_property() {
 		$this->assertSame( 'color: rgb(1, 2, 3);', safecss_filter_attr( 'color: rgb(1, 2, 3)' ) );
 		$this->assertSame( 'color: linear-gradient(red,yellow);', safecss_filter_attr( 'color: linear-gradient(red,yellow)' ) );
