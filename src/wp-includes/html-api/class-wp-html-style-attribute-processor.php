@@ -442,10 +442,15 @@ class WP_HTML_Style_Attribute_Processor {
 	/**
 	 * Sets the !important priority of the current declaration.
 	 *
-	 * Adding the priority writes ` !important` after the value. Removing it
-	 * ends the declaration after its value. When that text would read as a
-	 * different value, the declaration is written as serialize_declaration()
-	 * writes it. On a declaration, the call always succeeds.
+	 * Adding the priority writes ` !important` before the declaration's
+	 * final `;`. Removing it ends the declaration after its value.
+	 *
+	 * On a declaration, the call always succeeds. The text before the
+	 * inserted ` !important` or `;` ends in a token that the next character
+	 * does not extend: text left open at the end of the style is closed
+	 * first, a token that ends in an escape at the end of the style is
+	 * written from its tokens, and a value that ends in a `\` delim keeps the
+	 * newline after the `\`.
 	 *
 	 * @since 7.3.0
 	 *
@@ -476,12 +481,7 @@ class WP_HTML_Style_Attribute_Processor {
 
 		$updated = $this->parse_declaration_text( $text );
 		if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, $value ) ) {
-			// When the edited text reads differently, the declaration is written from its tokens.
-			$text    = $this->format_declaration( WP_CSS_Token_Serializer::escape_ident( $declaration['name'] ), $this->get_serialized_value( $declaration, $source ), $important );
-			$updated = $this->parse_declaration_text( $text );
-			if ( null === $updated || ! $this->is_declaration( $updated, $text, $declaration['name'], $important, null ) ) {
-				return false;
-			}
+			return false;
 		}
 
 		$this->replace_current_declaration( $updated, $text );
@@ -1128,19 +1128,19 @@ class WP_HTML_Style_Attribute_Processor {
 	 * @since 7.3.0
 	 * @ignore
 	 *
-	 * @param array       $declaration Declaration from parse_declaration_text().
+	 * @param array  $declaration Declaration from parse_declaration_text().
 	 * @phpstan-param Declaration $declaration
-	 * @param string      $text        Declaration text.
-	 * @param string      $name        Expected property name.
-	 * @param bool        $important   Expected priority.
-	 * @param string|null $value       Expected value as serialize_declaration() writes it, or null to accept any value.
+	 * @param string $text        Declaration text.
+	 * @param string $name        Expected property name.
+	 * @param bool   $important   Expected priority.
+	 * @param string $value       Expected value as serialize_declaration() writes it.
 	 * @return bool Whether the declaration has the expected name, priority and value.
 	 */
-	private function is_declaration( array $declaration, string $text, string $name, bool $important, ?string $value ): bool {
+	private function is_declaration( array $declaration, string $text, string $name, bool $important, string $value ): bool {
 		return (
 			$declaration['name'] === $name &&
 			( null !== $declaration['important_start'] ) === $important &&
-			( null === $value || $this->get_serialized_value( $declaration, $text ) === $value )
+			$this->get_serialized_value( $declaration, $text ) === $value
 		);
 	}
 

@@ -221,9 +221,12 @@ top-level `!important` in `$value`.
 `set_important()` changes only declaration priority.
 
 Clearing importance ends the declaration after its value. Setting it writes
-` !important` after the value. When that text would read as a different value,
-the declaration is written as `serialize_declaration()` writes it.
-`set_important()` on a declaration always succeeds.
+` !important` before the declaration's final `;`. `set_important()` on a
+declaration always succeeds: the text before the inserted ` !important` or `;`
+ends in a token that the next character does not extend, because text left
+open at the end of the style is closed first, a token that ends in an escape at
+the end of the style is written from its tokens, and a value that ends in a `\`
+delim keeps the newline after the `\`.
 
 ## Mutation Atomicity And Verification
 
@@ -330,7 +333,8 @@ Tests should cover:
   into the text the tokens were read from, and the re-tokenization invariant;
 - `set_value()` priority preservation, setting, clearing, and empty-value
   rejection;
-- `set_important()` setting, clearing, cursor behavior, and the token form;
+- `set_important()` setting, clearing, cursor behavior, and values that end
+  in a `\` or in text left open at the end of the style;
 - rejection of unsafe values and property names with atomic failure;
 - append behavior, duplicate appends, a cursor that never visits appended
   declarations, and empty-value rejection;
