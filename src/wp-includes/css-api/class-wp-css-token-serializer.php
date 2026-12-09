@@ -315,7 +315,8 @@ class WP_CSS_Token_Serializer {
 			}
 		}
 
-		return $output . strrev( substr( $closers, 0, $depth ) );
+		$output .= strrev( substr( $closers, 0, $depth ) );
+		return $output;
 	}
 
 	/**
