@@ -1164,17 +1164,46 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @ticket 65738
 	 *
 	 * @covers ::set_value
+	 * @covers ::remove_declaration
+	 * @covers ::append_declaration
 	 * @covers ::get_last_error
 	 * @covers ::get_updated_style
 	 */
-	public function test_edits_give_an_empty_style_when_the_processor_stops() {
-		$processor = new WP_HTML_Style_Attribute_Processor( 'a: b; width: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 ) );
+	public function test_edits_before_the_stop_are_kept_and_the_rest_is_copied() {
+		$deep      = 'width: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 );
+		$processor = new WP_HTML_Style_Attribute_Processor( "a: b; c: d; /* x */ {$deep}" );
 
 		$this->assertTrue( $processor->next_declaration() );
-		$this->assertTrue( $processor->set_value( 'c' ) );
+		$this->assertTrue( $processor->set_value( 'x' ) );
+		$this->assertTrue( $processor->next_declaration() );
 		$this->assertFalse( $processor->next_declaration() );
 		$this->assertSame( WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH, $processor->get_last_error() );
-		$this->assertSame( '', $processor->get_updated_style() );
+		$this->assertFalse( $processor->remove_declaration(), 'Expected no current declaration after the stop.' );
+		$this->assertFalse( $processor->append_declaration( 'e', 'f' ), 'Expected no append after the stop.' );
+		$this->assertSame( "a: x; c: d; {$deep}", $processor->get_updated_style() );
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::set_value
+	 * @covers ::get_last_error
+	 * @covers ::get_updated_style
+	 */
+	public function test_get_updated_style_stops_at_text_after_the_cursor_and_copies_it() {
+		$depth     = WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1;
+		$deep      = 'width: ' . str_repeat( '(', $depth ) . str_repeat( ')', $depth ) . '; e: f';
+		$processor = new WP_HTML_Style_Attribute_Processor( "a: b; c: d; {$deep}" );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertTrue( $processor->set_value( 'x' ) );
+		$this->assertNull( $processor->get_last_error() );
+		$this->assertSame( "a: x; c: d; {$deep}", $processor->get_updated_style(), 'Expected the text after the stop copied, with the declaration the processor never read.' );
+		$this->assertSame( WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH, $processor->get_last_error() );
+		$this->assertNull( $processor->get_property_name(), 'Expected no current declaration after the stop.' );
+		$this->assertFalse( $processor->set_value( 'y' ) );
+		$this->assertFalse( $processor->next_declaration() );
+		$this->assertSame( "a: x; c: d; {$deep}", $processor->get_updated_style(), 'Expected the same style from a second call.' );
 	}
 
 	/**
@@ -1184,12 +1213,39 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	 * @covers ::get_last_error
 	 * @covers ::get_updated_style
 	 */
-	public function test_an_append_gives_an_empty_style_when_the_rest_of_the_style_is_too_deep() {
-		$processor = new WP_HTML_Style_Attribute_Processor( 'width: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 ) );
+	public function test_an_append_is_refused_when_the_rest_of_the_style_is_too_deep() {
+		$style     = 'a: b; width: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 );
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
+
+		$this->assertFalse( $processor->append_declaration( 'e', 'f' ) );
+		$this->assertNull( $processor->get_last_error(), 'Expected the processor to read on until it reaches the deep text.' );
+		$this->assertSame( $style, $processor->get_updated_style() );
+
+		$this->assertTrue( $processor->next_declaration() );
+		$this->assertTrue( $processor->set_value( 'x' ) );
+		$this->assertFalse( $processor->append_declaration( 'e', 'f' ) );
+		$this->assertSame( 'a: x; width: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 ), $processor->get_updated_style() );
+		$this->assertSame( WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH, $processor->get_last_error() );
+	}
+
+	/**
+	 * @ticket 65738
+	 *
+	 * @covers ::append_declaration
+	 * @covers ::get_last_error
+	 * @covers ::get_updated_style
+	 *
+	 * @dataProvider data_styles_at_the_nesting_limit
+	 *
+	 * @param string $style Style that opens MAX_NESTING_DEPTH blocks at once.
+	 */
+	public function test_an_append_is_accepted_when_the_rest_of_the_style_is_within_the_limit( string $style ) {
+		$processor = new WP_HTML_Style_Attribute_Processor( $style );
 
 		$this->assertTrue( $processor->append_declaration( 'e', 'f' ) );
-		$this->assertSame( '', $processor->get_updated_style() );
-		$this->assertSame( WP_HTML_Style_Attribute_Processor::ERROR_EXCEEDED_MAX_NESTING_DEPTH, $processor->get_last_error() );
+		$this->assertTrue( $processor->append_declaration( 'g', 'h' ) );
+		$this->assertStringEndsWith( '; e: f; g: h;', $processor->get_updated_style() );
+		$this->assertNull( $processor->get_last_error() );
 	}
 
 	/**
