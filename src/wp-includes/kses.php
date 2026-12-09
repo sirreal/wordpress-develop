@@ -4578,6 +4578,10 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  * A block (a function, `(`, `[` or `{`) or a comment, string or url token
  * that the input ends inside is closed, as CSS closes it.
  *
+ * A style that opens more than
+ * WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH blocks at once
+ * stops the processor, and the result is an empty string.
+ *
  * @since 7.3.0
  * @access private
  * @ignore
@@ -4605,8 +4609,8 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 		);
 	}
 
-	$processor    = new WP_HTML_Style_Attribute_Processor( $css );
-	$declarations = array();
+	$processor = new WP_HTML_Style_Attribute_Processor( $css );
+	$output    = '';
 
 	while ( $processor->next_declaration() ) {
 		$name      = $processor->get_property_name();
@@ -4628,10 +4632,18 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 
 		// The deprecated `safecss_filter_attr_allow_css` filter is applied by the legacy implementation only.
 
-		$declarations[] = WP_CSS_Token_Serializer::escape_ident( $name ) . ': ' . $value . ( $processor->is_important() ? ' !important' : '' ) . ';';
+		if ( '' !== $output ) {
+			$output .= ' ';
+		}
+		$output .= WP_CSS_Token_Serializer::escape_ident( $name ) . ': ' . $value . ( $processor->is_important() ? ' !important' : '' ) . ';';
 	}
 
-	return implode( ' ', $declarations );
+	// A style the processor stops reading is refused whole.
+	if ( null !== $processor->get_last_error() ) {
+		return '';
+	}
+
+	return $output;
 }
 
 /**
