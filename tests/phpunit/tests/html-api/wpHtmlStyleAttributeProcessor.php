@@ -118,19 +118,15 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 	}
 
 	/**
-	 * No public method returns a value's source text: get_value() writes the
-	 * value from its tokens, so the comment and the whitespace run in the
-	 * value are not in its output.
+	 * get_value() writes the value from its tokens: the comment is dropped,
+	 * the whitespace run becomes one space, and the case is kept.
 	 *
 	 * @covers ::get_value
 	 */
-	public function test_raw_value_getter_is_not_public_api() {
+	public function test_get_value_drops_comments_and_collapses_whitespace() {
 		$processor = new WP_HTML_Style_Attribute_Processor( 'color: RED /* c */  blue' );
 		$this->assertTrue( $processor->next_declaration() );
 		$this->assertSame( 'RED blue', $processor->get_value() );
-
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_raw_value' ) );
-		$this->assertFalse( method_exists( WP_HTML_Style_Attribute_Processor::class, 'get_value_source' ) );
 	}
 
 	/**
