@@ -166,13 +166,15 @@ if ( ! empty( $trackback_url ) && ! empty( $title ) ) {
 		'comment_type'
 	);
 
-	$result = wp_new_comment( $commentdata );
+	$trackback_id = wp_new_comment( $commentdata, true );
 
-	if ( is_wp_error( $result ) ) {
-		trackback_response( 1, $result->get_error_message() );
+	if ( is_wp_error( $trackback_id ) ) {
+		trackback_response( 1, $trackback_id->get_error_message() );
 	}
 
-	$trackback_id = $wpdb->insert_id;
+	if ( false === $trackback_id ) {
+		trackback_response( 1, __( 'Could not save the trackback.' ) );
+	}
 
 	/**
 	 * Fires after a trackback is added to a post.

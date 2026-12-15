@@ -7348,10 +7348,14 @@ class wp_xmlrpc_server extends IXR_Server {
 			'remote_source_original'
 		);
 
-		$comment_id = wp_new_comment( $commentdata );
+		$comment_id = wp_new_comment( $commentdata, true );
 
 		if ( is_wp_error( $comment_id ) ) {
 			return $this->pingback_error( 0, $comment_id->get_error_message() );
+		}
+
+		if ( false === $comment_id ) {
+			return $this->pingback_error( 0, __( 'Could not save the pingback.' ) );
 		}
 
 		/**
