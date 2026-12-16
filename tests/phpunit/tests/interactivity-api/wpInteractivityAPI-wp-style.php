@@ -95,22 +95,22 @@ class Tests_WP_Interactivity_API_WP_Style extends WP_UnitTestCase {
 		$this->assertSame( 'margin:5px; color: green;', $this->style_after_directives( 'color:red;margin:5px;', array( 'color' => 'green' ) ) );
 
 		// Adds a new property when multiple existing properties do not match.
-		$this->assertSame( 'color:red;margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'padding' => '10px' ) ) );
+		$this->assertSame( 'color:red; margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'padding' => '10px' ) ) );
 
-		// Keeps whitespace in existing declarations, inserts the new declaration before the trailing whitespace and trims the new value.
-		$this->assertSame( ' color : red; margin : 5px; padding: 10px; ', $this->style_after_directives( ' color : red; margin : 5px; ', array( 'padding' => ' 10px ' ) ) );
+		// Preserves whitespace inside declarations and trims the new value.
+		$this->assertSame( 'color : red; margin : 5px; padding: 10px;', $this->style_after_directives( ' color : red; margin : 5px; ', array( 'padding' => ' 10px ' ) ) );
 
 		// Updates a property when it's not the first one in the value.
 		$this->assertSame( 'color:red; margin: 15px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'margin' => '15px' ) ) );
 
 		// Adds missing trailing semicolon.
-		$this->assertSame( 'color:red;margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;margin:5px', array( 'padding' => '10px' ) ) );
+		$this->assertSame( 'color:red; margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;margin:5px', array( 'padding' => '10px' ) ) );
 
 		// Ignores a value with a trailing semicolon, which is not one declaration value.
 		$this->assertSame( 'color:red;margin:5px;', $this->style_after_directives( 'color:red;margin:5px;', array( 'padding' => '10px;' ) ) );
 
-		// Keeps empty declarations in the input.
-		$this->assertSame( 'color:red;;margin:5px;; padding: 10px;', $this->style_after_directives( 'color:red;;margin:5px;;', array( 'padding' => '10px' ) ) );
+		// Omits empty declarations after an edit.
+		$this->assertSame( 'color:red; margin:5px; padding: 10px;', $this->style_after_directives( 'color:red;;margin:5px;;', array( 'padding' => '10px' ) ) );
 
 		// Moves the modified property to the end.
 		$this->assertSame( 'border: 3px solid red; border-style: inset;', $this->style_after_directives( 'border-style: dashed; border: 3px solid red;', array( 'border-style' => 'inset' ) ) );
@@ -242,8 +242,7 @@ class Tests_WP_Interactivity_API_WP_Style extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Tests that the `data-wp-style` directive keeps segments that contain no
-	 * colon.
+	 * Tests that edits omit text that CSS ignores between declarations.
 	 *
 	 * @ticket 63899
 	 *
@@ -251,7 +250,7 @@ class Tests_WP_Interactivity_API_WP_Style extends WP_UnitTestCase {
 	 */
 	public function test_wp_style_handles_segments_without_a_colon() {
 		$this->assertSame(
-			'translate:none;translate3d(0px, 0px, 0px); color: green;',
+			'translate:none; color: green;',
 			$this->style_after_directives( 'translate:none;translate3d(0px, 0px, 0px);', array( 'color' => 'green' ) )
 		);
 	}
@@ -339,6 +338,18 @@ class Tests_WP_Interactivity_API_WP_Style extends WP_UnitTestCase {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Tests that the style stays unchanged when the processor cannot read every declaration.
+	 *
+	 * @covers ::process_directives
+	 */
+	public function test_wp_style_keeps_the_input_when_the_processor_stops() {
+		$style = 'color: red; --x: ' . str_repeat( '(', WP_HTML_Style_Attribute_Processor::MAX_NESTING_DEPTH + 1 );
+
+		$this->assertSame( $style, $this->style_after_directives( $style, array( 'color' => 'green' ) ) );
+		$this->assertSame( $style, $this->style_after_directives( $style, array( 'color' => false ) ) );
 	}
 
 	/**

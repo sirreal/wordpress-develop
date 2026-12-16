@@ -1474,9 +1474,9 @@ final class WP_Interactivity_API {
 	 * It updates the style attribute value of the current HTML element based on
 	 * the evaluation of its associated references.
 	 *
-	 * Each `data-wp-style--<property>` entry removes every declaration of the
-	 * property, then appends a declaration with the entry's value when the
-	 * value is set. Other declarations keep their text.
+	 * Each `data-wp-style--<property>` entry replaces every declaration of the
+	 * property with one declaration at the end, or removes them all when the
+	 * value is empty. If the processor stops, the attribute stays unchanged.
 	 *
 	 * The value is converted to a string:
 	 *
@@ -1500,8 +1500,10 @@ final class WP_Interactivity_API {
 			return;
 		}
 
-		// Maps each property name to its value, or to '' to remove the property.
-		$values = array();
+		$style      = $p->get_attribute( 'style' );
+		$styles     = new WP_HTML_Style_Attribute_Processor( $style );
+		$properties = array();
+
 		foreach ( $this->get_directive_entries( $p, 'style' ) as $entry ) {
 			if ( empty( $entry['suffix'] ) || null !== $entry['unique_id'] ) {
 				continue;
@@ -1516,36 +1518,27 @@ final class WP_Interactivity_API {
 
 			$value = is_string( $value ) ? trim( $value ) : '';
 
-			// Only a value that can be written as one declaration replaces the property.
-			if ( '' !== $value && ! ( new WP_HTML_Style_Attribute_Processor( '' ) )->append_declaration( $entry['suffix'], $value ) ) {
+			// The cursor skips appended declarations, so only the input declarations are removed.
+			if ( '' !== $value && ! $styles->append_declaration( $entry['suffix'], $value ) ) {
 				continue;
 			}
 
-			$values[ $entry['suffix'] ] = $value;
+			$properties[ $entry['suffix'] ] = true;
 		}
 
-		if ( empty( $values ) ) {
+		if ( empty( $properties ) ) {
 			return;
 		}
 
-		$style  = $p->get_attribute( 'style' );
-		$styles = new WP_HTML_Style_Attribute_Processor( $style );
-
 		while ( $styles->next_declaration() ) {
-			if ( isset( $values[ $styles->get_property_name() ] ) ) {
-				$styles->remove_declaration();
-			}
-		}
-
-		foreach ( $values as $name => $value ) {
-			if ( '' !== $value ) {
-				$styles->append_declaration( (string) $name, $value );
+			if ( isset( $properties[ $styles->get_property_name() ] ) && ! $styles->remove_declaration() ) {
+				return;
 			}
 		}
 
 		$original_style = is_string( $style ) ? $style : '';
 		$updated_style  = $styles->get_updated_style();
-		if ( $original_style === $updated_style ) {
+		if ( null !== $styles->get_last_error() || $original_style === $updated_style ) {
 			return;
 		}
 
