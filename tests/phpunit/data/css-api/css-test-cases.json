@@ -1851,7 +1851,7 @@
 				"raw": "\\7F\n",
 				"startIndex": 0,
 				"endIndex": 4,
-				"value": ""
+				"value": "\u007f"
 			}
 		]
 	},
@@ -1882,7 +1882,7 @@
 				"raw": "\\10FFFF\n",
 				"startIndex": 0,
 				"endIndex": 8,
-				"value": "􏿿"
+				"value": "\udbff\udfff"
 			}
 		]
 	},

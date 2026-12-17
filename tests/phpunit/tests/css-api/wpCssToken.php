@@ -45,7 +45,7 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 
 		$expected_tokens = array_map(
 			static function ( array $token ): array {
-				unset( $token['raw'], $token['normalized'] );
+				unset( $token['raw'] );
 				return $token;
 			},
 			$tokens
