@@ -233,8 +233,9 @@ final class WP_CSS_Token {
 	 * > Like keywords, function names are ASCII case-insensitive.
 	 *
 	 * For example, `URL("a.png")` starts with a function token whose value
-	 * `'URL'` matches `'url'`. Without quotes, `URL(a.png)` is a single URL
-	 * token with the value `'a.png'`.
+	 * is `'URL'`. For that token, `0 === strcasecmp( $token->get_value(), 'url' )`
+	 * is true. Without quotes, `URL(a.png)` is a single URL token with the
+	 * value `'a.png'`.
 	 *
 	 * Test for a missing value with `null === $token->get_value()`.
 	 * An empty string token has the value `''` and `0px` has the value `'0'`.
@@ -325,7 +326,8 @@ final class WP_CSS_Token {
 	 * For example, CSS Syntax specifies how to consume a string at EOF.
 	 *
 	 * > EOF
-	 * > This is a parse error. Return the <string-token>.
+	 * >
+	 * > This is a parse error. Return the `<string-token>`.
 	 *
 	 * The processor returns that string token and reports it as incomplete.
 	 *

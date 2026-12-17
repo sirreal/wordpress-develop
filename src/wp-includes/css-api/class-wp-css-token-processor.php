@@ -42,7 +42,8 @@
  * The CSS algorithm for consuming a token ends the stream at EOF.
  *
  * > EOF
- * > Return an <EOF-token>.
+ * >
+ * > Return an `<EOF-token>`.
  *
  * This processor signals the end of the input or range by returning
  * `false` from next_token(). It never exposes an EOF token.
@@ -121,7 +122,7 @@ final class WP_CSS_Token_Processor {
 	/**
 	 * A run of whitespace, such as a space followed by a tab.
 	 *
-	 * > Consume as much whitespace as possible. Return a <whitespace-token>.
+	 * > Consume as much whitespace as possible. Return a `<whitespace-token>`.
 	 *
 	 * @since 7.3.0
 	 *
@@ -134,7 +135,7 @@ final class WP_CSS_Token_Processor {
 	 * Comment tokens, which open with `/` `*` and close with `*` `/`.
 	 *
 	 * The tokenizer exposes comments so callers can locate them in the source.
-	 * CSS Syntax permits this when serializing CSS.
+	 * CSS Syntax §9 permits this.
 	 *
 	 * > Implementations may preserve the contents of comments and their location in the token stream.
 	 * > If they do, this preserved information must have no effect on the parsing step.
@@ -223,6 +224,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token::get_flag()
 	 * @link https://www.w3.org/TR/css-syntax-3/#typedef-number-token
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-numeric-token
 	 */
@@ -243,6 +245,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token::get_flag()
 	 * @link https://www.w3.org/TR/css-syntax-3/#typedef-dimension-token
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-numeric-token
 	 */
@@ -286,7 +289,10 @@ final class WP_CSS_Token_Processor {
 	public const TOKEN_COMMA = 'comma-token';
 
 	/**
-	 * An opening parenthesis (`(`) outside a function or URL token.
+	 * A standalone opening parenthesis (`(`).
+	 *
+	 * In `calc((1px + 2px) * 2)`, the first `(` belongs to the function
+	 * token `calc(`. The second `(` is a token on its own.
 	 *
 	 * @since 7.3.0
 	 *

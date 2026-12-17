@@ -71,7 +71,7 @@ class WP_CSS_Builder {
 	 *
 	 * CSS Values defines two forms of `url()`. The builder uses the string form.
 	 *
-	 * > <url()> = url( <string> <url-modifier>* ) | <url-token>
+	 * > `<url()> = url( <string> <url-modifier>* ) | <url-token>`
 	 *
 	 * Pass the URL as it should read back in CSS. This method escapes it
 	 * with string() without validating or rewriting the URL. esc_url()
@@ -108,7 +108,7 @@ class WP_CSS_Builder {
 	 * Use this for a property name or a keyword. CSS Fonts allows two
 	 * forms for a font family name.
 	 *
-	 * > <font-family-name> = <string> | <custom-ident>+
+	 * > `<font-family-name> = <string> | <custom-ident>+`
 	 *
 	 * For a literal name, use string(). In `font-family`, unquoted
 	 * `serif` selects a generic family and `inherit` is a CSS-wide keyword.
