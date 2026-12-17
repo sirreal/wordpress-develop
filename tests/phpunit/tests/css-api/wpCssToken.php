@@ -141,13 +141,13 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 */
 	public static function data_flag(): array {
 		return array(
-			'hash id'            => array( '#a1', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::HASH_TOKEN_ID ),
-			'hash escaped digit' => array( '#\\31 a', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::HASH_TOKEN_ID ),
-			'hash unrestricted'  => array( '#1a', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::HASH_TOKEN_UNRESTRICTED ),
-			'integer'            => array( '12', WP_CSS_Token_Processor::TOKEN_NUMBER, 'integer' ),
-			'number'             => array( '1.5', WP_CSS_Token_Processor::TOKEN_NUMBER, 'number' ),
-			'integer dimension'  => array( '1px', WP_CSS_Token_Processor::TOKEN_DIMENSION, 'integer' ),
-			'number dimension'   => array( '1e2px', WP_CSS_Token_Processor::TOKEN_DIMENSION, 'number' ),
+			'hash id'            => array( '#a1', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::FLAG_HASH_ID ),
+			'hash escaped digit' => array( '#\\31 a', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::FLAG_HASH_ID ),
+			'hash unrestricted'  => array( '#1a', WP_CSS_Token_Processor::TOKEN_HASH, WP_CSS_Token_Processor::FLAG_HASH_UNRESTRICTED ),
+			'integer'            => array( '12', WP_CSS_Token_Processor::TOKEN_NUMBER, WP_CSS_Token_Processor::FLAG_NUMBER_INTEGER ),
+			'number'             => array( '1.5', WP_CSS_Token_Processor::TOKEN_NUMBER, WP_CSS_Token_Processor::FLAG_NUMBER_NUMBER ),
+			'integer dimension'  => array( '1px', WP_CSS_Token_Processor::TOKEN_DIMENSION, WP_CSS_Token_Processor::FLAG_NUMBER_INTEGER ),
+			'number dimension'   => array( '1e2px', WP_CSS_Token_Processor::TOKEN_DIMENSION, WP_CSS_Token_Processor::FLAG_NUMBER_NUMBER ),
 			'percentage'         => array( '50%', WP_CSS_Token_Processor::TOKEN_PERCENTAGE, null ),
 			'ident'              => array( 'a', WP_CSS_Token_Processor::TOKEN_IDENT, null ),
 		);
