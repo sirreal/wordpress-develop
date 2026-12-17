@@ -157,11 +157,11 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 * Tests whether the input ends inside a token or an escape.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_is_complete
+	 * @dataProvider data_is_complete_token
 	 *
-	 * @covers ::is_complete
+	 * @covers ::is_complete_token
 	 */
-	public function test_is_complete( string $css, string $expected_type, bool $expected ): void {
+	public function test_is_complete_token( string $css, string $expected_type, bool $expected ): void {
 		$processor = WP_CSS_Token_Processor::create( $css );
 		$token     = null;
 		while ( $processor->next_token() ) {
@@ -169,15 +169,15 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 		}
 
 		$this->assertSame( $expected_type, $token->get_type(), 'The last token type did not match.' );
-		$this->assertSame( $expected, $token->is_complete() );
+		$this->assertSame( $expected, $token->is_complete_token() );
 	}
 
 	/**
-	 * Data provider for test_is_complete().
+	 * Data provider for test_is_complete_token().
 	 *
 	 * @return array[]
 	 */
-	public static function data_is_complete(): array {
+	public static function data_is_complete_token(): array {
 		return array(
 			'ident with an escape at the end'    => array( 'Inter\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
 			'ident of only an escape'            => array( '\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
@@ -210,39 +210,40 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 *
 	 * @ticket 65738
 	 *
-	 * @covers ::is_complete
+	 * @covers ::is_complete_token
 	 */
-	public function test_is_complete_at_end_of_range(): void {
+	public function test_is_complete_token_at_end_of_range(): void {
 		$processor = WP_CSS_Token_Processor::create( "a\\\n" )->create_range_processor( 1, 1 );
 		$this->assertTrue( $processor->next_token() );
 		$token = $processor->get_token();
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_DELIM, $token->get_type() );
-		$this->assertTrue( $token->is_complete() );
+		$this->assertTrue( $token->is_complete_token() );
 	}
 
 	/**
-	 * Tests that a token reports whether it ended at its closing delimiter.
+	 * Tests that token completeness stays the same when the processor advances.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_is_terminated
+	 * @dataProvider data_token_after_advance
 	 *
-	 * @covers ::is_terminated
+	 * @covers ::is_complete_token
 	 */
-	public function test_is_terminated( string $css, bool $expected ): void {
+	public function test_token_after_advance( string $css, bool $expected ): void {
 		$processor = WP_CSS_Token_Processor::create( $css );
 		$this->assertTrue( $processor->next_token() );
 
 		$token = $processor->get_token();
+		$this->assertSame( $expected, $token->is_complete_token() );
 		$processor->next_token();
-		$this->assertSame( $expected, $token->is_terminated(), 'The flag must not change when the processor moves on.' );
+		$this->assertSame( $expected, $token->is_complete_token(), 'The result must not change when the processor moves on.' );
 	}
 
 	/**
-	 * Data provider for test_is_terminated().
+	 * Data provider for test_token_after_advance().
 	 *
 	 * @return array[]
 	 */
-	public static function data_is_terminated(): array {
+	public static function data_token_after_advance(): array {
 		return array(
 			'string terminated'    => array( '"a" b', true ),
 			'string unterminated'  => array( '"a', false ),
@@ -251,6 +252,7 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 			'comment terminated'   => array( '/* a */ b', true ),
 			'comment unterminated' => array( '/* a', false ),
 			'ident'                => array( 'a b', true ),
+			'incomplete escape'    => array( 'a\\', false ),
 		);
 	}
 
