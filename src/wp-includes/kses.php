@@ -4524,20 +4524,25 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
 			 */
 			$allow_css = 0 === preg_match( '%[\\\(&=}]|/\*%', $css_test_string );
 
-			// Only allow a single angle for `rotate`, mirroring the style engine.
-			if ( $allow_css && $angle_attr ) {
-				$allow_css = 1 === preg_match( WP_Style_Engine::VALID_ANGLE_PATTERN, trim( $parts[1] ) );
-			}
-
-			// Only allow one or two lengths or percentages for `translate`, mirroring the style engine.
-			if ( $allow_css && $translate_attr ) {
-				$axes      = preg_split( '/\s+/', trim( $parts[1] ) );
-				$allow_css = count( $axes ) <= 2;
-				foreach ( $axes as $axis ) {
-					if ( $allow_css && 1 !== preg_match( WP_Style_Engine::VALID_LENGTH_PERCENTAGE_PATTERN, $axis ) ) {
-						$allow_css = false;
+			/*
+			 * Only allow a single angle for `rotate`, and one or two lengths or
+			 * percentages for `translate`, mirroring the style engine.
+			 */
+			if ( $allow_css && ( $angle_attr || $translate_attr ) ) {
+				$tokens = ( static function ( $value ) {
+					$processor = WP_CSS_Token_Processor::create( $value );
+					while ( $processor->next_token() ) {
+						yield $processor->get_token();
 					}
+				} )( trim( $parts[1] ) );
+
+				// The legacy path writes the input text and only needs the check's result.
+				$checked = _safecss_filter_attr_check_transform_value( $tokens, $angle_attr );
+				while ( $checked->valid() ) {
+					$checked->next();
 				}
+				$allow_css = $checked->getReturn();
+				unset( $tokens );
 			}
 
 			/**
@@ -4592,9 +4597,10 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  *  - The value has no `&` delimiter at any depth. The output contains no
  *    `&`: other tokens escape it, and no property value uses a bare `&`.
  *  - The value has no `\` or control character delimiter at any depth.
- *  - A `rotate` value is a single angle and a `translate` value one or two
- *    lengths or percentages, as WP_Style_Engine::VALID_ANGLE_PATTERN and
- *    WP_Style_Engine::VALID_LENGTH_PERCENTAGE_PATTERN match them.
+ *  - A `rotate` value is a single angle, as WP_CSS_Token::is_angle()
+ *    checks, and a `translate` value one or two lengths or percentages
+ *    separated by whitespace, as _safecss_filter_attr_check_transform_value()
+ *    checks.
  *
  * Checks run on decoded values. Comments are dropped; an empty comment is
  * written only between two tokens that would otherwise read as other
@@ -4652,25 +4658,12 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 			continue;
 		}
 
-		$tokens  = _safecss_filter_attr_check_value( $processor->get_value_tokens(), $allowed_protocols, $is_custom );
-		$value   = WP_CSS_Token_Serializer::serialize( $tokens );
-		$allowed = $tokens->getReturn();
+		$tokens = ( 'rotate' === $name || 'translate' === $name )
+			? _safecss_filter_attr_check_transform_value( $processor->get_value_tokens(), 'rotate' === $name )
+			: _safecss_filter_attr_check_value( $processor->get_value_tokens(), $allowed_protocols, $is_custom );
+		$value  = WP_CSS_Token_Serializer::serialize( $tokens );
 
-		// Only allow a single angle for `rotate`, mirroring the style engine.
-		if ( $allowed && 'rotate' === $name ) {
-			$allowed = 1 === preg_match( WP_Style_Engine::VALID_ANGLE_PATTERN, $value );
-		}
-
-		// Only allow one or two lengths or percentages for `translate`, mirroring the style engine.
-		if ( $allowed && 'translate' === $name ) {
-			$axes    = preg_split( '/\s+/', $value, 3 );
-			$allowed = false !== $axes && count( $axes ) <= 2
-				&& 1 === preg_match( WP_Style_Engine::VALID_LENGTH_PERCENTAGE_PATTERN, $axes[0] )
-				&& ( ! isset( $axes[1] ) || 1 === preg_match( WP_Style_Engine::VALID_LENGTH_PERCENTAGE_PATTERN, $axes[1] ) );
-			unset( $axes );
-		}
-
-		if ( $allowed ) {
+		if ( $tokens->getReturn() ) {
 			if ( '' !== $output ) {
 				$output .= ' ';
 			}
@@ -4689,6 +4682,67 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 	}
 
 	return $output;
+}
+
+/**
+ * Checks a `rotate` or `translate` value and yields its tokens for serialization.
+ *
+ * A rotation takes one angle. A translation takes one or two lengths or
+ * percentages separated by whitespace. A comment alone is not a separator.
+ *
+ * @since 7.3.0
+ * @access private
+ * @ignore
+ * @internal
+ *
+ * @see WP_CSS_Token::is_angle()
+ * @see WP_CSS_Token::is_length()
+ *
+ * @param Generator<int, WP_CSS_Token> $tokens    Value tokens, without leading or trailing whitespace.
+ * @param bool                         $is_angle Whether the property is `rotate`.
+ * @return Generator<int, WP_CSS_Token, mixed, bool> Value tokens; the generator returns whether the value is allowed.
+ */
+function _safecss_filter_attr_check_transform_value( $tokens, $is_angle ) {
+	if ( $is_angle ) {
+		if ( ! $tokens->valid() || ! $tokens->current()->is_angle() ) {
+			return false;
+		}
+		$angle = $tokens->current();
+		$tokens->next();
+		if ( $tokens->valid() ) {
+			return false;
+		}
+
+		yield $angle;
+		return true;
+	}
+
+	$count       = 0;
+	$after_space = true;
+	foreach ( $tokens as $token ) {
+		switch ( $token->get_type() ) {
+			case WP_CSS_Token_Processor::TOKEN_COMMENT:
+				continue 2;
+
+			case WP_CSS_Token_Processor::TOKEN_WHITESPACE:
+				$after_space = true;
+				yield $token;
+				continue 2;
+		}
+
+		// A second length must follow whitespace, and a third is not allowed.
+		if (
+			! $after_space ||
+			++$count > 2 ||
+			! ( $token->is_length() || WP_CSS_Token_Processor::TOKEN_PERCENTAGE === $token->get_type() )
+		) {
+			return false;
+		}
+		$after_space = false;
+		yield $token;
+	}
+
+	return $count > 0;
 }
 
 /**
