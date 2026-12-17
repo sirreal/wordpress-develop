@@ -280,6 +280,55 @@ final class WP_CSS_Token {
 	}
 
 	/**
+	 * Reports whether the tokenizer read the complete token.
+	 *
+	 * A token is incomplete if it lacks its closing delimiter or ends in
+	 * a backslash that starts an escape at the end of the input. In either
+	 * case, appending a semicolon would make it part of the token.
+	 *
+	 * This checks only the token. For example, `calc(` is a complete
+	 * function token even though the function lacks a closing parenthesis.
+	 * Adjacent tokens may still need a separator.
+	 *
+	 * Example:
+	 *
+	 * ```php interactive
+	 * $processor = WP_CSS_Token_Processor::create( 'Inter\\' );
+	 * $processor->next_token();
+	 * $token = $processor->get_token();
+	 * var_dump( $token->is_terminated(), $token->is_complete() );
+	 * // Outputs:
+	 * // bool(true)
+	 * // bool(false)
+	 * ```
+	 *
+	 * @since 7.3.0
+	 *
+	 * @see WP_CSS_Token::is_terminated()
+	 * @link https://www.w3.org/TR/css-syntax-3/#consume-escaped-code-point
+	 *
+	 * @return bool Whether the token is complete.
+	 */
+	public function is_complete(): bool {
+		if ( ! $this->is_terminated ) {
+			return false;
+		}
+
+		$end = $this->start + $this->length;
+		if ( strlen( $this->css ) !== $end || '\\' !== $this->css[ $end - 1 ] ) {
+			return true;
+		}
+
+		// Each pair of backslashes represents one escaped backslash.
+		$at = $end - 1;
+		while ( $at > $this->start && '\\' === $this->css[ $at - 1 ] ) {
+			--$at;
+		}
+
+		return 0 === ( $end - $at ) % 2;
+	}
+
+	/**
 	 * Reports whether the token ended at its closing delimiter.
 	 *
 	 * Comment, string, url and bad-url tokens have a closing delimiter: `*` `/`,

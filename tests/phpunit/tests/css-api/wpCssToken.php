@@ -154,6 +154,73 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Tests whether the input ends inside a token or an escape.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_is_complete
+	 *
+	 * @covers ::is_complete
+	 */
+	public function test_is_complete( string $css, string $expected_type, bool $expected ): void {
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$token     = null;
+		while ( $processor->next_token() ) {
+			$token = $processor->get_token();
+		}
+
+		$this->assertSame( $expected_type, $token->get_type(), 'The last token type did not match.' );
+		$this->assertSame( $expected, $token->is_complete() );
+	}
+
+	/**
+	 * Data provider for test_is_complete().
+	 *
+	 * @return array[]
+	 */
+	public static function data_is_complete(): array {
+		return array(
+			'ident with an escape at the end'    => array( 'Inter\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
+			'ident of only an escape'            => array( '\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
+			'ident with an escaped backslash'    => array( 'Inter\\\\', WP_CSS_Token_Processor::TOKEN_IDENT, true ),
+			'ident with three backslashes'       => array( 'Inter\\\\\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
+			'ident after a hex escape'           => array( '\\5c\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
+			'ident at the end without an escape' => array( 'a Inter', WP_CSS_Token_Processor::TOKEN_IDENT, true ),
+			'ident ending in an escaped space'   => array( 'Inter\\ ', WP_CSS_Token_Processor::TOKEN_IDENT, true ),
+			'hash'                               => array( '#a\\', WP_CSS_Token_Processor::TOKEN_HASH, false ),
+			'at-keyword'                         => array( '@a\\', WP_CSS_Token_Processor::TOKEN_AT_KEYWORD, false ),
+			'dimension'                          => array( '1a\\', WP_CSS_Token_Processor::TOKEN_DIMENSION, false ),
+			'string'                             => array( '"a\\', WP_CSS_Token_Processor::TOKEN_STRING, false ),
+			'string with an escaped backslash'   => array( '"a\\\\', WP_CSS_Token_Processor::TOKEN_STRING, false ),
+			'url'                                => array( 'url(a\\', WP_CSS_Token_Processor::TOKEN_URL, false ),
+			'comment ending in a backslash'      => array( '/* a \\', WP_CSS_Token_Processor::TOKEN_COMMENT, false ),
+			'terminated comment'                 => array( '/* a */', WP_CSS_Token_Processor::TOKEN_COMMENT, true ),
+			'unterminated comment'               => array( '/* a', WP_CSS_Token_Processor::TOKEN_COMMENT, false ),
+			'terminated string'                  => array( '"a"', WP_CSS_Token_Processor::TOKEN_STRING, true ),
+			'unterminated string'                => array( '"a', WP_CSS_Token_Processor::TOKEN_STRING, false ),
+			'terminated url'                     => array( 'url(a)', WP_CSS_Token_Processor::TOKEN_URL, true ),
+			'unterminated url'                   => array( 'url(a', WP_CSS_Token_Processor::TOKEN_URL, false ),
+			'terminated bad url'                 => array( 'url(a b)', WP_CSS_Token_Processor::TOKEN_BAD_URL, true ),
+			'unterminated bad url'               => array( 'url(a b', WP_CSS_Token_Processor::TOKEN_BAD_URL, false ),
+			'function token'                     => array( 'calc(', WP_CSS_Token_Processor::TOKEN_FUNCTION, true ),
+		);
+	}
+
+	/**
+	 * Tests that a backslash before a newline is a delimiter even at the end of a range.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::is_complete
+	 */
+	public function test_is_complete_at_end_of_range(): void {
+		$processor = WP_CSS_Token_Processor::create( "a\\\n" )->create_range_processor( 1, 1 );
+		$this->assertTrue( $processor->next_token() );
+		$token = $processor->get_token();
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_DELIM, $token->get_type() );
+		$this->assertTrue( $token->is_complete() );
+	}
+
+	/**
 	 * Tests that a token reports whether it ended at its closing delimiter.
 	 *
 	 * @ticket 65738
