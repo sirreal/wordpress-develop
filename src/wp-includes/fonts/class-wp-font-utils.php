@@ -563,8 +563,7 @@ class WP_Font_Utils {
 		$argument    = '';
 
 		foreach ( $tokens as $token ) {
-			// Every part of a valid entry ends before the end of the input cuts it short.
-			if ( ! $token->is_terminated() || $token->ends_with_eof_escape() ) {
+			if ( ! $token->is_complete_token() ) {
 				return null;
 			}
 
