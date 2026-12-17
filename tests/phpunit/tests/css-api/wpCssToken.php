@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/trait-css-tokenizer-corpus.php';
+
 /**
  * Tests for WP_CSS_Token and WP_CSS_Token_Processor::get_token().
  *
@@ -8,6 +10,8 @@
  * @coversDefaultClass WP_CSS_Token
  */
 class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
+	use WP_CSS_Tokenizer_Corpus;
+
 	/**
 	 * Tests that tokens read with get_token() match the corpus.
 	 *
@@ -52,15 +56,6 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( $expected_tokens, $actual_tokens );
-	}
-
-	/**
-	 * Data provider for test_get_token_matches_spec().
-	 *
-	 * @return array[]
-	 */
-	public static function data_corpus(): array {
-		return json_decode( file_get_contents( DIR_TESTDATA . '/css-api/css-test-cases.json' ), true );
 	}
 
 	/**

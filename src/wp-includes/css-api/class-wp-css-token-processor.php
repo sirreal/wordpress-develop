@@ -101,7 +101,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#serialization
 	 */
-	public const TOKEN_COMMENT = 'comment';
+	public const TOKEN_COMMENT = 'comment-token';
 
 	/**
 	 * String tokens, such as `"hello"` and `'world'`.
