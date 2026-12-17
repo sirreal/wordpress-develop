@@ -401,6 +401,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'id'                       => array( '#a1', WP_CSS_Token_Processor::FLAG_HASH_ID ),
 			'id starting with --'      => array( '#--', WP_CSS_Token_Processor::FLAG_HASH_ID ),
 			'unrestricted digit'       => array( '#1a', WP_CSS_Token_Processor::FLAG_HASH_UNRESTRICTED ),
+			'unrestricted escape'      => array( '#1\\20 a', WP_CSS_Token_Processor::FLAG_HASH_UNRESTRICTED ),
 			'unrestricted - and digit' => array( '#-1', WP_CSS_Token_Processor::FLAG_HASH_UNRESTRICTED ),
 			'unrestricted lone -'      => array( '#-', WP_CSS_Token_Processor::FLAG_HASH_UNRESTRICTED ),
 		);

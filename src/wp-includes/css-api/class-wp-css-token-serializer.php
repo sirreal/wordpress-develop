@@ -10,8 +10,7 @@
 /**
  * Writes tokens read by WP_CSS_Token_Processor as CSS text.
  *
- * This class is not a public API. Its methods are public so other core
- * classes can call them.
+ * This class is internal to WordPress Core. Only serialize() is public.
  *
  * The output parses to the same CSS as the tokens. Which characters are
  * escaped may change.
@@ -346,8 +345,7 @@ final class WP_CSS_Token_Serializer {
 					return '#' . WP_CSS_Builder::ident( $value );
 				}
 
-				// The prefix exempts unrestricted hashes from the identifier start rules.
-				return '#' . substr( WP_CSS_Builder::ident( '_' . $value ), 1 );
+				return '#' . WP_CSS_Builder::escape_name( $value );
 
 			case WP_CSS_Token_Processor::TOKEN_STRING:
 				return WP_CSS_Builder::string( $value );

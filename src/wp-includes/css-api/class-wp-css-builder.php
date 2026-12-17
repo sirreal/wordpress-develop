@@ -145,7 +145,11 @@ class WP_CSS_Builder {
 	}
 
 	/**
-	 * Escapes every code point that cannot appear in an identifier.
+	 * Escapes a name without applying the identifier start rules.
+	 *
+	 * An unrestricted hash can start with a digit or a hyphen followed by
+	 * a digit, or consist of a lone hyphen. Escaping these as identifiers
+	 * would change the hash type flag to `id`.
 	 *
 	 * Letters, digits, `-`, `_` and the non-ASCII ident code points are
 	 * written as they are. All other code points are hex-escaped.
@@ -157,12 +161,13 @@ class WP_CSS_Builder {
 	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 * @ignore
 	 *
 	 * @param string $value Decoded name.
 	 * @return string Escaped name.
 	 */
-	private static function escape_name( string $value ): string {
+	public static function escape_name( string $value ): string {
 		$value  = wp_scrub_utf8( $value );
 		$result = '';
 		$length = strlen( $value );
