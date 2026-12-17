@@ -1711,12 +1711,16 @@ CSS;
 	}
 
 	/**
-	 * Tests that function tokens preserve the case of the decoded name.
+	 * Tests the first ident-like token in each input.
+	 *
+	 * A function token preserves the case of the decoded name, including
+	 * `URL` in `URL("x")`. In `URL(x)`, the first token is a URL token with
+	 * the value `x`.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_function_name_case
+	 * @dataProvider data_ident_like_token_case
 	 */
-	public function test_function_name_case( string $css, string $expected_type, string $expected_value ): void {
+	public function test_ident_like_token_case( string $css, string $expected_type, string $expected_value ): void {
 		$processor = WP_CSS_Token_Processor::create( $css );
 
 		$this->assertTrue( $processor->next_token() );
@@ -1725,11 +1729,11 @@ CSS;
 	}
 
 	/**
-	 * Data provider for test_function_name_case().
+	 * Data provider for test_ident_like_token_case().
 	 *
 	 * @return array[]
 	 */
-	public static function data_function_name_case(): array {
+	public static function data_ident_like_token_case(): array {
 		return array(
 			'mixed case'        => array( 'rGb(1 2 3)', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'rGb' ),
 			'escaped uppercase' => array( 'r\\47 b(1 2 3)', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'rGb' ),
