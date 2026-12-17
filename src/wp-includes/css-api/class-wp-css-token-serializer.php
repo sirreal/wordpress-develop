@@ -23,6 +23,7 @@
  *
  * @see WP_CSS_Token_Processor
  * @see WP_CSS_Builder
+ * @link https://www.w3.org/TR/css-syntax-3/#serialization
  */
 class WP_CSS_Token_Serializer {
 	/**
