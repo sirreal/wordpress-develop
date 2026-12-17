@@ -54,8 +54,9 @@
  * by the maximal subpart rule of the Unicode Standard, section 3.9.6, U+FFFD
  * Substitution of Maximal Subparts.
  *
- * Decoding hexadecimal escapes requires the HTML API. WordPress loads
- * WP_HTML_Decoder before the CSS API.
+ * WordPress loads WP_HTML_Decoder before the CSS API. Even without
+ * a call to WP_CSS_Token::get_value(), next_token() can use the decoder
+ * for hexadecimal escapes in function names and dimension units.
  *
  * ## Usage
  *
@@ -650,9 +651,9 @@ final class WP_CSS_Token_Processor {
 	/**
 	 * Creates a processor over a string of CSS.
 	 *
-	 * Pass decoded CSS text in UTF-8. For a style attribute, use the value
-	 * from WP_HTML_Tag_Processor::get_attribute() with HTML character
-	 * references already decoded. Leave CSS escapes intact.
+	 * Pass decoded CSS text in UTF-8. When WP_HTML_Tag_Processor::get_attribute( 'style' )
+	 * returns a string, pass it directly. The Tag Processor has already
+	 * decoded HTML character references. Leave CSS escapes intact.
 	 *
 	 * When decoding a stylesheet, remove any leading byte order mark.
 	 * In the CSS text, U+FEFF can be part of an identifier.
