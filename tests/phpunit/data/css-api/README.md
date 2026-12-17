@@ -2,6 +2,8 @@
 
 This directory contains a third-party test corpus used for testing the WordPress CSS API tokenizer.
 
+The fixture keeps the upstream type `comment`, which `WP_CSS_Tokenizer_Corpus::data_corpus()` converts to `comment-token` at test time.
+
 `css-test-cases.json` derives from the npm package
 [`@rmenke/css-tokenizer-tests`](https://www.npmjs.com/package/@rmenke/css-tokenizer-tests)
 by Romain Menke, MIT licensed (see `LICENSE`). The package source is on GitHub at
