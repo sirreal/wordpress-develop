@@ -257,35 +257,35 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Tests that whitespace and comment tokens are reported as such.
+	 * Tests how the tokenizer distinguishes whitespace and comments from other tokens.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_is_whitespace_or_comment
+	 * @dataProvider data_whitespace_and_comment_types
 	 *
-	 * @covers ::is_whitespace_or_comment
+	 * @covers ::get_type
 	 */
-	public function test_is_whitespace_or_comment( string $css, bool $expected ): void {
+	public function test_whitespace_and_comment_types( string $css, string $expected ): void {
 		$processor = WP_CSS_Token_Processor::create( $css );
 		$this->assertTrue( $processor->next_token() );
 
-		$this->assertSame( $expected, $processor->get_token()->is_whitespace_or_comment() );
+		$this->assertSame( $expected, $processor->get_token()->get_type() );
 	}
 
 	/**
-	 * Data provider for test_is_whitespace_or_comment().
+	 * Data provider for test_whitespace_and_comment_types().
 	 *
 	 * @return array[]
 	 */
-	public static function data_is_whitespace_or_comment(): array {
+	public static function data_whitespace_and_comment_types(): array {
 		return array(
-			'space'                => array( ' a', true ),
-			'newline and tab'      => array( "\n\ta", true ),
-			'comment'              => array( '/* a */', true ),
-			'unterminated comment' => array( '/* a', true ),
-			'ident'                => array( 'a', false ),
-			'string with a space'  => array( '" "', false ),
-			'escaped space'        => array( '\\20', false ),
-			'delim slash'          => array( '/ *', false ),
+			'space'                => array( ' a', WP_CSS_Token_Processor::TOKEN_WHITESPACE ),
+			'newline and tab'      => array( "\n\ta", WP_CSS_Token_Processor::TOKEN_WHITESPACE ),
+			'comment'              => array( '/* a */', WP_CSS_Token_Processor::TOKEN_COMMENT ),
+			'unterminated comment' => array( '/* a', WP_CSS_Token_Processor::TOKEN_COMMENT ),
+			'ident'                => array( 'a', WP_CSS_Token_Processor::TOKEN_IDENT ),
+			'string with a space'  => array( '" "', WP_CSS_Token_Processor::TOKEN_STRING ),
+			'escaped space'        => array( '\\20', WP_CSS_Token_Processor::TOKEN_IDENT ),
+			'delim slash'          => array( '/ *', WP_CSS_Token_Processor::TOKEN_DELIM ),
 		);
 	}
 
