@@ -10,8 +10,7 @@
 /**
  * Writes tokens read by WP_CSS_Token_Processor as CSS text.
  *
- * This class is not a public API. Its methods are public so other core
- * classes can call them.
+ * This class is internal to WordPress Core. Only serialize() is public.
  *
  * The output parses to the same CSS as the tokens. Which characters are
  * escaped may change.
@@ -23,7 +22,7 @@
  * @see WP_CSS_Token_Processor
  * @see WP_CSS_Builder
  */
-class WP_CSS_Token_Serializer {
+final class WP_CSS_Token_Serializer {
 	/**
 	 * Token pairs that must be written with a comment between them.
 	 *
@@ -333,21 +332,23 @@ class WP_CSS_Token_Serializer {
 
 		switch ( $token->get_type() ) {
 			case WP_CSS_Token_Processor::TOKEN_IDENT:
-				return self::escape_ident( $value );
+				return WP_CSS_Builder::ident( $value );
 
 			case WP_CSS_Token_Processor::TOKEN_FUNCTION:
-				return self::escape_ident( $value ) . '(';
+				return WP_CSS_Builder::ident( $value ) . '(';
 
 			case WP_CSS_Token_Processor::TOKEN_AT_KEYWORD:
-				return '@' . self::escape_ident( $value );
+				return '@' . WP_CSS_Builder::ident( $value );
 
 			case WP_CSS_Token_Processor::TOKEN_HASH:
-				return WP_CSS_Token_Processor::FLAG_HASH_ID === $token->get_flag()
-					? '#' . self::escape_ident( $value )
-					: '#' . self::escape_name( $value );
+				if ( WP_CSS_Token_Processor::FLAG_HASH_ID === $token->get_flag() ) {
+					return '#' . WP_CSS_Builder::ident( $value );
+				}
+
+				return '#' . WP_CSS_Builder::escape_name( $value );
 
 			case WP_CSS_Token_Processor::TOKEN_STRING:
-				return self::escape_string( $value );
+				return WP_CSS_Builder::string( $value );
 
 			case WP_CSS_Token_Processor::TOKEN_URL:
 				return self::escape_url( $value );
@@ -359,7 +360,7 @@ class WP_CSS_Token_Serializer {
 				return $value . '%';
 
 			case WP_CSS_Token_Processor::TOKEN_DIMENSION:
-				$unit = self::escape_ident( $token->get_unit() );
+				$unit = WP_CSS_Builder::ident( $token->get_unit() );
 				// A unit that starts with `e`, an optional `-`, and a digit would read as an exponent.
 				if ( 1 === preg_match( '/^[eE]-?[0-9]/', $unit ) ) {
 					$unit = sprintf( '\\%x ', ord( $unit[0] ) ) . substr( $unit, 1 );
@@ -375,190 +376,11 @@ class WP_CSS_Token_Serializer {
 	}
 
 	/**
-	 * Escapes a decoded value as identifier text.
-	 *
-	 * Characters not valid in CSS identifiers are hex-escaped, as are the
-	 * characters escape_string() escapes for HTML and CSS.
-	 *
-	 * An empty value returns an empty string. Callers that require an ident
-	 * token must reject an empty value.
-	 *
-	 * @link https://www.w3.org/TR/css-syntax-3/#escaping
-	 * @link https://www.w3.org/TR/css-syntax-3/#would-start-an-identifier
-	 *
-	 * @since 7.3.0
-	 * @access private
-	 * @ignore
-	 *
-	 * @param string $value Decoded value.
-	 * @return string Identifier text.
-	 */
-	public static function escape_ident( string $value ): string {
-		// A lone `-` cannot start an identifier.
-		if ( '-' === $value ) {
-			return '\\2d ';
-		}
-
-		// Neither can a digit or a `-` followed by a digit, so the digit is escaped.
-		$digit_at = ( isset( $value[0] ) && '-' === $value[0] ) ? 1 : 0;
-		if ( isset( $value[ $digit_at ] ) && $value[ $digit_at ] >= '0' && $value[ $digit_at ] <= '9' ) {
-			return substr( $value, 0, $digit_at ) . sprintf( '\\%x ', ord( $value[ $digit_at ] ) ) . self::escape_name( substr( $value, $digit_at + 1 ) );
-		}
-
-		return self::escape_name( $value );
-	}
-
-	/**
-	 * Escapes a decoded value as a quoted string.
-	 *
-	 * Quotes, `\` and the control characters U+0001 to U+001F and U+007F are
-	 * hex-escaped. So are `< > & , ; { }`, which may be problematic in HTML or
-	 * for rudimentary CSS processors. The string reads back as the same value,
-	 * except that NULL becomes U+FFFD.
-	 *
-	 * @link https://www.w3.org/TR/css-syntax-3/#escaping
-	 * @link https://drafts.csswg.org/cssom/#serialize-a-string
-	 *
-	 * @since 7.3.0
-	 * @access private
-	 * @ignore
-	 *
-	 * @see WP_CSS_Builder::string()
-	 *
-	 * @param string $value Decoded value.
-	 * @return string Quoted string text.
-	 */
-	public static function escape_string( string $value ): string {
-		$value  = wp_scrub_utf8( $value );
-		$result = '';
-		$length = strlen( $value );
-
-		for ( $i = 0; $i < $length; $i++ ) {
-			$byte = ord( $value[ $i ] );
-
-			// CSS cannot represent NULL; preprocessing replaces it with U+FFFD.
-			if ( 0x00 === $byte ) {
-				$result .= "\u{FFFD}";
-				continue;
-			}
-
-			if (
-				$byte < 0x20 ||
-				0x7F === $byte ||
-				false !== strpos( '"\'\\<>&,;{}', $value[ $i ] )
-			) {
-				$result .= sprintf( '\\%x ', $byte );
-				continue;
-			}
-
-			$result .= $value[ $i ];
-		}
-
-		return "\"{$result}\"";
-	}
-
-	/**
-	 * Escapes every code point that cannot appear in an identifier.
-	 *
-	 * Letters, digits, `-`, `_` and the non-ASCII ident code points are
-	 * written as they are; every other code point is hex-escaped. Unlike
-	 * escape_ident(), a leading digit or `-` is not escaped, as the name of
-	 * a hash token with the "unrestricted" flag requires.
-	 *
-	 * The tokenizer reads every code point above U+007F as an identifier code
-	 * point, as browsers do. CSS Syntax allows fewer, so the others are escaped
-	 * and the output reads the same under both rules.
-	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param string $value Decoded name.
-	 * @return string Escaped name.
-	 */
-	private static function escape_name( string $value ): string {
-		$value  = wp_scrub_utf8( $value );
-		$result = '';
-		$length = strlen( $value );
-
-		for ( $i = 0; $i < $length; $i++ ) {
-			$byte = ord( $value[ $i ] );
-
-			if ( 0x00 === $byte ) {
-				$result .= "\u{FFFD}";
-				continue;
-			}
-
-			if ( $byte >= 0x80 ) {
-				// The value is valid UTF-8, so the leading byte gives the sequence length.
-				$sequence_length = $byte >= 0xF0 ? 4 : ( $byte >= 0xE0 ? 3 : 2 );
-				$code_point      = $byte & ( 0xFF >> ( $sequence_length + 1 ) );
-				for ( $j = 1; $j < $sequence_length; $j++ ) {
-					$code_point = ( $code_point << 6 ) | ( ord( $value[ $i + $j ] ) & 0x3F );
-				}
-
-				$result .= self::is_non_ascii_ident_code_point( $code_point )
-					? substr( $value, $i, $sequence_length )
-					: sprintf( '\\%x ', $code_point );
-				$i      += $sequence_length - 1;
-				continue;
-			}
-
-			if (
-				( $byte >= 0x30 && $byte <= 0x39 ) || // 0-9
-				( $byte >= 0x41 && $byte <= 0x5A ) || // A-Z
-				( $byte >= 0x61 && $byte <= 0x7A ) || // a-z
-				0x5F === $byte || // _
-				0x2D === $byte // -
-			) {
-				$result .= $value[ $i ];
-				continue;
-			}
-
-			$result .= sprintf( '\\%x ', $byte );
-		}
-
-		return $result;
-	}
-
-	/**
-	 * Reports whether a code point above U+007F is a non-ASCII ident code point.
-	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
-	 *
-	 * @since 7.3.0
-	 * @ignore
-	 *
-	 * @param int $code_point Code point above U+007F.
-	 * @return bool Whether the code point may appear unescaped in an identifier.
-	 */
-	private static function is_non_ascii_ident_code_point( int $code_point ): bool {
-		return (
-			0xB7 === $code_point ||
-			( $code_point >= 0xC0 && $code_point <= 0xD6 ) ||
-			( $code_point >= 0xD8 && $code_point <= 0xF6 ) ||
-			( $code_point >= 0xF8 && $code_point <= 0x37D ) ||
-			( $code_point >= 0x37F && $code_point <= 0x1FFF ) ||
-			0x200C === $code_point ||
-			0x200D === $code_point ||
-			0x203F === $code_point ||
-			0x2040 === $code_point ||
-			( $code_point >= 0x2070 && $code_point <= 0x218F ) ||
-			( $code_point >= 0x2C00 && $code_point <= 0x2FEF ) ||
-			( $code_point >= 0x3001 && $code_point <= 0xD7FF ) ||
-			( $code_point >= 0xF900 && $code_point <= 0xFDCF ) ||
-			( $code_point >= 0xFDF0 && $code_point <= 0xFFFD ) ||
-			$code_point >= 0x10000
-		);
-	}
-
-	/**
 	 * Escapes a decoded value as an unquoted url.
 	 *
 	 * The code points an unquoted url cannot contain are hex-escaped: quotes,
 	 * parentheses, `\`, whitespace and non-printable code points. So are the
-	 * code points escape_string() escapes for HTML and CSS: `< > & , ; { }`.
+	 * characters WP_CSS_Builder::string() escapes, including `< > & , ; { }`.
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-url-token
 	 *
