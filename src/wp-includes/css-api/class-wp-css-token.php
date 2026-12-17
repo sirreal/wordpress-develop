@@ -285,8 +285,8 @@ final class WP_CSS_Token {
 	 * Gets the zero-based byte offset of the token in the CSS passed to
 	 * WP_CSS_Token_Processor::create().
 	 *
-	 * The offset counts from the start of that string even when a range
-	 * processor read the token.
+	 * The offset counts bytes from the start of that string before CSS
+	 * input preprocessing, even when a range processor read the token.
 	 *
 	 * @since 7.3.0
 	 *

@@ -12,8 +12,7 @@
  *
  * To set a style attribute, pass the CSS directly to
  * WP_HTML_Tag_Processor::set_attribute(). The Tag Processor escapes
- * the attribute value. Use esc_attr() on the complete value only when
- * printing the attribute yourself.
+ * the attribute value.
  *
  * Example:
  *
@@ -26,8 +25,10 @@
  * // Outputs: <p style="font-family: &quot;Exo 2&quot;, serif">Hello</p>
  * ```
  *
- * The builder escapes more characters than CSSOM requires. The spelling
- * of CSS escapes may change.
+ * The builder escapes more characters than CSSOM requires.
+ * The spelling of CSS escapes may change. For valid UTF-8, the CSS
+ * reads back as the input value, except that U+0000 becomes U+FFFD.
+ * An empty string passed to ident() produces no token.
  *
  * @since 7.3.0
  *
@@ -38,8 +39,7 @@ class WP_CSS_Builder {
 	 * Writes a value as a quoted CSS string.
 	 *
 	 * Quotes, `\`, control characters and `< > & , ; { }` are hex-escaped.
-	 * The CSS text includes the opening and closing double quotes. Use
-	 * esc_attr() on the full value when printing an HTML attribute.
+	 * The CSS text includes the opening and closing double quotes.
 	 *
 	 * CSSOM specifies how to serialize a null character in a string.
 	 *
@@ -79,8 +79,9 @@ class WP_CSS_Builder {
 	 * prepend `http://` to a relative URL such as `images/a.png`.
 	 *
 	 * To check the protocol, reject the URL if wp_kses_bad_protocol()
-	 * changes it. Use esc_attr() on the full value when printing the
-	 * resulting CSS text in an HTML attribute.
+	 * changes it.
+	 *
+	 * Example:
 	 *
 	 * ```php interactive
 	 * $url = 'images/a.png?w=1&h=2';
@@ -114,8 +115,7 @@ class WP_CSS_Builder {
 	 *
 	 * Code points that cannot appear at their position in an identifier
 	 * are hex-escaped. An empty value returns an empty string, which is
-	 * not an identifier. Use esc_attr() on the full value when printing
-	 * the resulting CSS text in an HTML attribute.
+	 * not an identifier.
 	 *
 	 * Example:
 	 *
