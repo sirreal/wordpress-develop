@@ -10619,7 +10619,7 @@ class Tests_Theme_wpThemeJson extends WP_UnitTestCase {
 	/**
 	 * Data provider.
 	 *
-	 * @return array<string, {selector: string, to_append: string, expeted: string}>
+	 * @return array<string, {selector: string, to_append: string, expected: string}>
 	 */
 	public static function data_append_to_selector() {
 		return array(
@@ -10759,7 +10759,7 @@ class Tests_Theme_wpThemeJson extends WP_UnitTestCase {
 	/**
 	 * Data provider.
 	 *
-	 * @return array<string, {selector: string, to_prepend: string, expeted: string}>
+	 * @return array<string, {selector: string, to_prepend: string, expected: string}>
 	 */
 	public static function data_prepend_to_selector() {
 		return array(
