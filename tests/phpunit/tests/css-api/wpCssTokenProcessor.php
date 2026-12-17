@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/trait-css-tokenizer-corpus.php';
+
 /**
  * Comprehensive CSS processor tests based on the CSS Syntax Level 3 specification.
  *
@@ -8,24 +10,16 @@
  * @coversDefaultClass WP_CSS_Token_Processor
  */
 class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
+	use WP_CSS_Tokenizer_Corpus;
+
 	/**
 	 * Tests that the processor produces the expected tokens for all test cases.
 	 *
-	 * @dataProvider corpus_provider
+	 * @dataProvider data_corpus
 	 */
 	public function test_processor_matches_spec( string $css, array $expected_tokens ): void {
 		$actual_tokens = $this->collect_tokens( $css );
 		$this->assertSame( $expected_tokens, $actual_tokens );
-	}
-
-	/**
-	 * Provides the test cases derived from the @rmenke/css-tokenizer-tests corpus (MIT).
-	 *
-	 * @link https://github.com/romainmenke/css-tokenizer-tests/
-	 * @return array
-	 */
-	public static function corpus_provider(): array {
-		return json_decode( file_get_contents( DIR_TESTDATA . '/css-api/css-test-cases.json' ), true );
 	}
 
 	/**
