@@ -227,8 +227,14 @@ final class WP_CSS_Token {
 	 * - Every other type, including bad-string and bad-url: null.
 	 *
 	 * The first call decodes the value and keeps it for later calls.
-	 * Decoding preserves case. For example, the function token in
-	 * `URL("a.png")` has the value `'URL'`.
+	 * Decoding preserves case. When matching a built-in CSS function,
+	 * compare the decoded name as CSS Values specifies.
+	 *
+	 * > Like keywords, function names are ASCII case-insensitive.
+	 *
+	 * For example, `URL("a.png")` starts with a function token whose value
+	 * `'URL'` matches `'url'`. Without quotes, `URL(a.png)` is a single URL
+	 * token with the value `'a.png'`.
 	 *
 	 * Test for a missing value with `null === $token->get_value()`.
 	 * An empty string token has the value `''` and `0px` has the value `'0'`.
@@ -247,6 +253,8 @@ final class WP_CSS_Token {
 	 * @link https://www.w3.org/TR/css-syntax-3/#tokenization
 	 * @link https://www.w3.org/TR/css-syntax-3/#input-preprocessing
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-escaped-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#consume-ident-like-token
+	 * @link https://drafts.csswg.org/css-values-4/#functional-notations
 	 *
 	 * @return string|null The decoded value, or null for token types without a value.
 	 */

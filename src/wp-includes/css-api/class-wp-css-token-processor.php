@@ -344,6 +344,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token::get_value() For comparing the decoded function name.
 	 * @link https://www.w3.org/TR/css-syntax-3/#typedef-function-token
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-ident-like-token
 	 */
