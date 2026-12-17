@@ -8860,6 +8860,27 @@ class Tests_Theme_wpThemeJson extends WP_UnitTestCase {
 				),
 				'expected' => ':root :where(.foo){color: red;}',
 			),
+			'unclosed URL is dropped'                   => array(
+				'input'    => array(
+					'selector' => '.foo',
+					'css'      => 'color: red; background: url(a',
+				),
+				'expected' => ':root :where(.foo){color: red;}',
+			),
+			'unclosed bad URL is dropped'               => array(
+				'input'    => array(
+					'selector' => '.foo',
+					'css'      => 'color: red; background: url(a b',
+				),
+				'expected' => ':root :where(.foo){color: red;}',
+			),
+			'unclosed comment is dropped'               => array(
+				'input'    => array(
+					'selector' => '.foo',
+					'css'      => 'color: red; margin: 0 /*',
+				),
+				'expected' => ':root :where(.foo){color: red;}',
+			),
 			'unclosed string is dropped'                => array(
 				'input'    => array(
 					'selector' => '.foo',

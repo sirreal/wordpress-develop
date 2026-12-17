@@ -2139,8 +2139,8 @@ class WP_Theme_JSON {
 	/**
 	 * Tokenizes custom CSS and pairs each block opener with its closer.
 	 *
-	 * A token that the end of the input cuts off, such as an unclosed
-	 * string or comment, is removed and `truncated` is set.
+	 * A comment, string, URL or bad URL without its closing delimiter is
+	 * removed and `truncated` is set.
 	 *
 	 * @since 7.3.0
 	 * @ignore
@@ -2154,7 +2154,7 @@ class WP_Theme_JSON {
 	 *     @type int[]    $end       Byte offsets at which the tokens end.
 	 *     @type int[]    $match     For a function, `(`, `[` or `{` token, the position
 	 *                               of its closer, or -1 if the input ends first.
-	 *     @type bool     $truncated Whether a token was cut off by the end of the input.
+	 *     @type bool     $truncated Whether a token lacked its closing delimiter.
 	 * }
 	 */
 	protected static function get_custom_css_tokens( $css ) {
@@ -2200,7 +2200,7 @@ class WP_Theme_JSON {
 				case WP_CSS_Token_Processor::TOKEN_STRING:
 				case WP_CSS_Token_Processor::TOKEN_URL:
 				case WP_CSS_Token_Processor::TOKEN_BAD_URL:
-					if ( ! $processor->get_token()->is_terminated() ) {
+					if ( ! $processor->get_token()->is_complete_token() ) {
 						array_pop( $tokens['type'] );
 						array_pop( $tokens['start'] );
 						array_pop( $tokens['end'] );
