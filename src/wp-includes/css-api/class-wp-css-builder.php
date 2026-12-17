@@ -10,16 +10,19 @@
 /**
  * Writes PHP values as CSS text.
  *
- * Combine the returned CSS text with literal CSS. When printing a style
- * attribute in HTML, escape the complete attribute value with esc_attr().
- * When using WP_HTML_Tag_Processor::set_attribute(), pass the CSS directly.
- * The Tag Processor escapes the attribute value.
+ * To set a style attribute, pass the CSS directly to
+ * WP_HTML_Tag_Processor::set_attribute(). The Tag Processor escapes
+ * the attribute value. Use esc_attr() on the complete value only when
+ * printing the attribute yourself.
  *
  * Example:
  *
  * ```php interactive
  * $style = 'font-family: ' . WP_CSS_Builder::string( 'Exo 2' ) . ', serif';
- * echo '<p style="' . esc_attr( $style ) . '">Hello</p>';
+ * $tags  = new WP_HTML_Tag_Processor( '<p>Hello</p>' );
+ * $tags->next_tag();
+ * $tags->set_attribute( 'style', $style );
+ * echo $tags->get_updated_html();
  * // Outputs: <p style="font-family: &quot;Exo 2&quot;, serif">Hello</p>
  * ```
  *
