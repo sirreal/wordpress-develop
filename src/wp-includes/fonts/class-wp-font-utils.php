@@ -567,11 +567,10 @@ class WP_Font_Utils {
 				return null;
 			}
 
-			if ( $token->is_whitespace_or_comment() ) {
+			$type = $token->get_type();
+			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type || WP_CSS_Token_Processor::TOKEN_COMMENT === $type ) {
 				continue;
 			}
-
-			$type = $token->get_type();
 
 			if ( 'start' === $state && WP_CSS_Token_Processor::TOKEN_STRING === $type ) {
 				$entry = array(
