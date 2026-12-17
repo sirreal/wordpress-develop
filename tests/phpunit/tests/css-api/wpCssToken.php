@@ -196,7 +196,7 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	 * @covers ::is_whitespace_or_comment
 	 */
 	public function test_is_whitespace_or_comment( string $css, bool $expected ): void {
-		$processor = new WP_CSS_Token_Processor( $css );
+		$processor = WP_CSS_Token_Processor::create( $css );
 		$this->assertTrue( $processor->next_token() );
 
 		$this->assertSame( $expected, $processor->get_token()->is_whitespace_or_comment() );
