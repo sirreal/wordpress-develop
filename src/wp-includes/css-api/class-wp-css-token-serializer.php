@@ -16,9 +16,10 @@
  * The output parses to the same CSS as the tokens. The spelling of
  * escapes may change.
  *
- * Before printing the CSS inside an HTML style element, check for
- * `</style` followed by ASCII whitespace, `/` or `>`. Match
- * the tag name ASCII case-insensitively.
+ * Before printing an HTML style element, join all the CSS, including
+ * any added whitespace. Check the complete text for `</style` followed
+ * by ASCII whitespace, `/` or `>`. Match the tag name ASCII
+ * case-insensitively.
  *
  * @since 7.3.0
  * @access private

@@ -35,7 +35,8 @@ class WP_CSS_Builder {
 	/**
 	 * Writes a value as a quoted CSS string.
 	 *
-	 * Quotes, `\`, control characters and `< > & , ; { }` are hex-escaped.
+	 * The builder hex-escapes quotes, `\`, `< > & , ; { }`, U+0001 through
+	 * U+001F and U+007F.
 	 * U+0000 NULL and invalid UTF-8 read back as U+FFFD. The CSS text
 	 * includes the opening and closing double quotes.
 	 *
@@ -63,8 +64,9 @@ class WP_CSS_Builder {
 	 * can encode `&` as an HTML character reference and sanitize_url() can
 	 * prepend `http://` to a relative URL such as `images/a.png`.
 	 *
-	 * To check the protocol, reject the URL if wp_kses_bad_protocol()
-	 * changes it.
+	 * The example rejects any URL that wp_kses_bad_protocol() changes.
+	 * This can reject valid URLs because the function lowercases the
+	 * scheme, for example from `HTTPS` to `https`.
 	 *
 	 * Example:
 	 *
