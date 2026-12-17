@@ -13,8 +13,9 @@
  * This class is not a public API. Its methods are public so other core
  * classes can call them.
  *
- * The output parses to the same CSS as the tokens. Which characters are
- * escaped may change.
+ * The output is CSS text. It can contain a literal `</style>`. Before
+ * printing it inside a style element, check for an HTML end tag,
+ * including ASCII case variants.
  *
  * @since 7.3.0
  * @access private
@@ -160,6 +161,11 @@ class WP_CSS_Token_Serializer {
 	/**
 	 * Serializes tokens as CSS text that parses to the same CSS.
 	 *
+	 * The sequence must be one the tokenizer can produce. A filter that
+	 * keeps a `url(` function token must also keep the string or bad string
+	 * that follows it. Keep the whitespace after a bad string or a
+	 * backslash delimiter. Otherwise the output may parse differently.
+	 *
 	 * This follows CSS Syntax Level 3 §9 Serialization:
 	 *
 	 * > The only requirement for serialization is that it must "round-trip" with parsing,
@@ -239,16 +245,17 @@ class WP_CSS_Token_Serializer {
 	 * Blocks still open at the end are closed in reverse order, so `a(b[c` is
 	 * written `a(b[c])`.
 	 *
-	 * Example:
+	 * Pass a generator to avoid retaining every token in an array:
 	 *
 	 * ```php interactive
 	 * $processor = WP_CSS_Token_Processor::create( 'url( a&b ) calc(1px  +  2px' );
-	 * $tokens    = array();
-	 * while ( $processor->next_token() ) {
-	 *     $tokens[] = $processor->get_token();
-	 * }
-	 * echo WP_CSS_Token_Serializer::serialize( $tokens );
-	 * // Outputs: "url(a\26 b) calc(1px + 2px)"
+	 * $tokens    = static function () use ( $processor ) {
+	 *     while ( $processor->next_token() ) {
+	 *         yield $processor->get_token();
+	 *     }
+	 * };
+	 * echo WP_CSS_Token_Serializer::serialize( $tokens() );
+	 * // Outputs: url(a\26 b) calc(1px + 2px)
 	 * ```
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#serialization
