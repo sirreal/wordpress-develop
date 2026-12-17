@@ -344,6 +344,8 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'custom function names differ in case'   => array( '--Foo() --foo()', '--Foo() --foo()' ),
 			'uppercase URL with quoted string'       => array( 'URL("x")', 'URL("x")' ),
 			'uppercase URL with unquoted value'      => array( 'URL(x)', 'url(x)' ),
+			'escaped URL with quoted string'         => array( 'u\\52 l("x")', 'uRl("x")' ),
+			'escaped URL with unquoted value'        => array( 'u\\52 l(x)', 'url(x)' ),
 			'at-keyword'                             => array( '@\\66 oo', '@foo' ),
 			'hash id'                                => array( '#a\\:', '#a\\3a ' ),
 			'hash id escaped digit'                  => array( '#\\31 a', '#\\31 a' ),
