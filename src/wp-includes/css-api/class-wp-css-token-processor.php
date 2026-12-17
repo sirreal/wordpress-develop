@@ -100,9 +100,9 @@
  * // border: 1px solid red
  * ```
  *
- * Use whitespace where the replacement would join adjacent identifier,
- * number or hash text. Without the space before `red` the tokenizer would
- * read `solidred` as one identifier.
+ * Without the space before `red`, the tokenizer would read `solidred`
+ * as one identifier. Where whitespace would change the meaning, use
+ * an empty CSS comment to separate tokens.
  *
  * @since 7.3.0
  *
@@ -935,7 +935,8 @@ final class WP_CSS_Token_Processor {
 	/**
 	 * Gets the zero-based byte offset of the current token in the original CSS.
 	 *
-	 * A range processor counts from the start of the full string.
+	 * Offsets count bytes before CSS input preprocessing. A range processor
+	 * counts from the start of the full string.
 	 *
 	 * @since 7.3.0
 	 *
@@ -948,7 +949,8 @@ final class WP_CSS_Token_Processor {
 	/**
 	 * Gets the byte length of the current token in the original CSS.
 	 *
-	 * This includes delimiters and counts escapes as written.
+	 * The length counts bytes before CSS input preprocessing, including
+	 * delimiters and escapes as written.
 	 *
 	 * @since 7.3.0
 	 *

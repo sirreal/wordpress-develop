@@ -13,9 +13,12 @@
  * This class is not a public API. Its methods are public so other core
  * classes can call them.
  *
- * The output is CSS text. It can contain a literal `</style>`. Before
- * printing it inside a style element, check for an HTML end tag,
- * including ASCII case variants.
+ * The output parses to the same CSS as the tokens. The spelling of
+ * escapes may change.
+ *
+ * Before printing the CSS inside an HTML style element, check for
+ * `</style` followed by ASCII whitespace, `/` or `>`. Match
+ * the tag name ASCII case-insensitively.
  *
  * @since 7.3.0
  * @access private
@@ -161,10 +164,11 @@ class WP_CSS_Token_Serializer {
 	/**
 	 * Serializes tokens as CSS text that parses to the same CSS.
 	 *
-	 * The sequence must be one the tokenizer can produce. A filter that
-	 * keeps a `url(` function token must also keep the string or bad string
-	 * that follows it. Keep the whitespace after a bad string or a
-	 * backslash delimiter. Otherwise the output may parse differently.
+	 * After filtering, the sequence must still be one the tokenizer can
+	 * produce. For example, if a function token's decoded name matches
+	 * `url` ASCII case-insensitively, keep the following string or bad
+	 * string token with it. Keep the whitespace after a bad string or
+	 * a backslash delimiter.
 	 *
 	 * This follows CSS Syntax Level 3 §9 Serialization:
 	 *
