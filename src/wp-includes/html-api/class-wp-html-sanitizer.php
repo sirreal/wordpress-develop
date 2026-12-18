@@ -61,8 +61,11 @@ final class WP_HTML_Sanitizer {
 	 *     );
 	 *     // '<b>Hello</b>'
 	 *
-	 * Use the result only in the same parsing context. Other contexts, including
-	 * attributes, foreign content and raw text, have different escaping rules.
+	 * The result requires a standards-compliant HTML parser. Parse it only as a
+	 * UTF-8 fragment in an HTML BODY in standards mode. The sanitizer rejects
+	 * foreign content inside HTML SELECT because older parsers handle it differently.
+	 * Discard the fragment on null. An empty string is a successful result.
+	 *
 	 * Input may nest up to 1024 elements, including those the sanitizer removes.
 	 * Browsers can flatten deeply nested trees, so output may nest up to 512
 	 * elements. Both limits count the HTML and BODY context elements.
@@ -87,9 +90,10 @@ final class WP_HTML_Sanitizer {
 			return null;
 		}
 
-		$output     = '';
-		$namespaces = '';
-		$stack      = array();
+		$output       = '';
+		$namespaces   = '';
+		$stack        = array();
+		$output_depth = 2; // HTML and BODY.
 
 		while ( $processor->next_token() ) {
 			// A null closer suppresses the subtree. An empty closer unwraps the element.
@@ -139,7 +143,10 @@ final class WP_HTML_Sanitizer {
 				if ( null === $opener || $tag !== $opener[0] || $ns !== $opener[1] ) {
 					return null;
 				}
-				$output .= $opener[2] ?? '';
+				if ( $opener[2] ) {
+					--$output_depth;
+					$output .= $opener[2];
+				}
 				continue;
 			}
 
@@ -149,7 +156,7 @@ final class WP_HTML_Sanitizer {
 
 			$namespace = self::NAMESPACES[ $ns ];
 			$in_html   = 'html' === $ns;
-			$name      = $in_html ? strtolower( $tag ) : $processor->get_qualified_tag_name();
+			$name      = $in_html ? strtr( $tag, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' ) : $processor->get_qualified_tag_name();
 			$action    = ! $suppressed && WP_HTML_Sanitizer_Policy::allows_element( $name, $namespace )
 				? $rules->element_action( $name, $namespace )
 				: 'remove';
@@ -162,6 +169,11 @@ final class WP_HTML_Sanitizer {
 				continue;
 			}
 
+			// NOSCRIPT contents depend on whether the recipient enables scripting.
+			if ( $in_html && 'noscript' === $name ) {
+				return null;
+			}
+
 			if ( 'unwrap' === $action ) {
 				if ( $processor->expects_closer() ) {
 					$stack[] = array( $tag, $ns, '' );
@@ -171,13 +183,13 @@ final class WP_HTML_Sanitizer {
 				continue;
 			}
 
-			// NOSCRIPT contents depend on whether the recipient enables scripting.
-			if ( ( $in_html && 'noscript' === $name ) || ! self::is_serializable_name( $name ) ) {
+			if ( $output_depth >= 512 || ! self::is_serializable_name( $name ) ) {
 				return null;
 			}
 
+			$parent_kept = $stack && '' !== end( $stack )[2];
 			$namespaces .= $ns;
-			$output     .= '<' . $name . self::attributes( $processor, $rules, $name, $namespace ) . '>';
+			$output     .= '<' . $name . self::attributes( $processor, $rules, $name, $namespace, $parent_kept ) . '>';
 
 			// HTML parsers discard one leading newline in these elements.
 			if ( $in_html && in_array( $name, array( 'pre', 'listing', 'textarea' ), true ) ) {
@@ -185,6 +197,7 @@ final class WP_HTML_Sanitizer {
 			}
 
 			if ( $processor->expects_closer() ) {
+				++$output_depth;
 				$stack[] = array( $tag, $ns, "</{$name}>" );
 			} elseif ( ! $in_html ) {
 				$output .= "</{$name}>";
@@ -225,14 +238,25 @@ final class WP_HTML_Sanitizer {
 			return false;
 		}
 
-		$offset = 0;
-		$seen   = '';
+		$offset       = 0;
+		$seen         = '';
+		$open_selects = 0;
 		while ( $processor->next_token() ) {
-			if ( '#tag' === $processor->get_token_type() && ! $processor->is_tag_closer() ) {
-				if ( $processor->get_current_depth() > 512 ) {
+			if ( '#tag' === $processor->get_token_type() ) {
+				$ns = $processor->get_namespace();
+				if ( 'html' === $ns && 'SELECT' === $processor->get_tag() ) {
+					$open_selects += $processor->is_tag_closer() ? -1 : 1;
+				} elseif ( $open_selects && 'html' !== $ns ) {
+					// Older parsers ignore foreign start tags in SELECT.
 					return false;
 				}
-				$seen .= $processor->get_namespace();
+
+				if ( ! $processor->is_tag_closer() ) {
+					if ( $processor->get_current_depth() > 512 ) {
+						return false;
+					}
+					$seen .= $ns;
+				}
 			}
 
 			$token = $processor->serialize_token();
@@ -257,11 +281,18 @@ final class WP_HTML_Sanitizer {
 	 * @param WP_HTML_Sanitizer_Config $rules             Configured filtering rules.
 	 * @param string                   $element           Element local name.
 	 * @param string                   $element_namespace Element namespace URI.
+	 * @param bool                     $parent_kept       Whether the immediate parent appears in the output.
 	 * @return string Serialized attributes.
 	 */
-	private static function attributes( WP_HTML_Processor $processor, WP_HTML_Sanitizer_Config $rules, string $element, string $element_namespace ): string {
-		$attributes = '';
+	private static function attributes( WP_HTML_Processor $processor, WP_HTML_Sanitizer_Config $rules, string $element, string $element_namespace, bool $parent_kept ): string {
+		$attributes        = '';
+		$detached_template = ! $parent_kept && 'template' === $element && WP_HTML_Sanitizer_Policy::HTML_NAMESPACE === $element_namespace;
 		foreach ( $processor->get_attribute_names_with_prefix( '' ) ?? array() as $attribute ) {
+			// A template must not attach to a different host after filtering.
+			if ( $detached_template && ( 'shadowrootmode' === $attribute || 'for' === $attribute ) ) {
+				continue;
+			}
+
 			$qualified = $processor->get_qualified_attribute_name( $attribute );
 			$name      = $qualified;
 			$namespace = null;

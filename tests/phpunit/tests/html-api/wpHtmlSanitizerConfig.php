@@ -152,6 +152,26 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A colon can be part of the namespace or the local name.
+	 */
+	public function test_colons_in_names_and_namespaces(): void {
+		$config = array(
+			'attributes' => array(
+				array(
+					'name'      => 'b',
+					'namespace' => 'urn:a',
+				),
+				array(
+					'name'      => 'a:b',
+					'namespace' => 'urn',
+				),
+			),
+		);
+
+		$this->assertSame( '<p></p>', WP_HTML_Sanitizer::sanitize( '<p a:b="x" b="y"></p>', $config ) );
+	}
+
+	/**
 	 * Unwrapping takes precedence over an empty element allow list.
 	 */
 	public function test_empty_element_allow_list(): void {
@@ -211,6 +231,16 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 		return array(
 			'unknown preset'                  => array( 'strict' ),
 			'unknown field'                   => array( array( 'element' => array() ) ),
+			'unknown element field'           => array(
+				array(
+					'elements' => array(
+						array(
+							'name'            => 'p',
+							'removeAttribute' => array( 'title' ),
+						),
+					),
+				),
+			),
 			'non-boolean flag'                => array( array( 'comments' => 'false' ) ),
 			'non-list'                        => array( array( 'attributes' => array( 'name' => 'href' ) ) ),
 			'missing name'                    => array( array( 'elements' => array( array() ) ) ),

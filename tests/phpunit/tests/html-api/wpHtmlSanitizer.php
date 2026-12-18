@@ -102,6 +102,39 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<template><p>inert</p></template>',
 				array(),
 			),
+			'template at fragment root'     => array(
+				'<template shadowRootMode=open FoR=x title=y>one</template>',
+				'<template title="y">one</template>',
+				array(),
+			),
+			'template parent unwrapped'     => array(
+				'<div><span><template shadowrootmode=open for=x>one</template></span></div>',
+				'<div><template>one</template></div>',
+				array( 'replaceWithChildrenElements' => array( 'span' ) ),
+			),
+			'template parent retained'      => array(
+				'<div><template shadowrootmode=open for=x>one</template></div><label for=x>two</label>',
+				'<div><template shadowrootmode="open" for="x">one</template></div><label for="x">two</label>',
+				array(),
+			),
+			'removed noscript'              => array(
+				'<div><noscript>one</noscript></div>two',
+				'two',
+				array(
+					'removeElements'              => array( 'div' ),
+					'replaceWithChildrenElements' => array( 'noscript' ),
+				),
+			),
+			'data attributes omitted'       => array(
+				'<p data-x="one">two</p>',
+				'<p>two</p>',
+				array( 'attributes' => array() ),
+			),
+			'unserializable attribute'      => array(
+				'<p a"b=x title=y>one</p>',
+				'<p title="y">one</p>',
+				array(),
+			),
 			'first attribute value'         => array(
 				'<p title=one TITLE=two>Text</p>',
 				'<p title="one">Text</p>',
@@ -111,6 +144,10 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<p title="&quot;&amp;&#xD;&apos;">&lt;b&gt; &amp;lt;&apos;</p>',
 			),
 			'preformatted leading newline'  => array( "<pre>\n\nx</pre>", "<pre>\n\nx</pre>" ),
+			'retained title'                => array(
+				'<title>&amp;amp;<b>one</b></title>',
+				'<title>&amp;amp;&lt;b&gt;one&lt;/b&gt;</title>',
+			),
 			'RCDATA'                        => array(
 				'<textarea disabled>&lt;b&gt;</textarea>',
 				"<textarea disabled=\"\">\n&lt;b&gt;</textarea>",
@@ -130,6 +167,33 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<svg viewbox="0 0 1 1"><lineargradient/><text><![CDATA[<&]]></text></svg>',
 				'<svg viewBox="0 0 1 1"><linearGradient></linearGradient><text>&lt;&amp;</text></svg>',
 				array(),
+			),
+			'removed select'                => array(
+				'<select><math></math></select><svg></svg>',
+				'<svg></svg>',
+				array( 'removeElements' => array( 'select' ) ),
+			),
+			'unwrapped select'              => array(
+				'<select><svg><title>one</title></svg></select>',
+				'<svg><title>one</title></svg>',
+				array( 'replaceWithChildrenElements' => array( 'select' ) ),
+			),
+			'foreign select and sibling'    => array(
+				'<select></select><svg><select><svg></svg></select></svg>',
+				'<select></select><svg><select><svg></svg></select></svg>',
+				array(),
+			),
+			'XMLNS attribute'               => array(
+				'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+				'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+				array(
+					'attributes' => array(
+						array(
+							'name'      => 'xmlns',
+							'namespace' => 'http://www.w3.org/2000/xmlns/',
+						),
+					),
+				),
 			),
 			'adjusted attributes'           => array(
 				'<svg xml:lang="en"><a xlink:href="#id" href="#other">link</a></svg>',
@@ -176,6 +240,18 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Void, atomic and closed elements leave the output depth unchanged for siblings.
+	 */
+	public function test_output_depth_at_boundary(): void {
+		$open  = str_repeat( '<div>', 509 );
+		$close = str_repeat( '</div>', 509 );
+		$html  = $open . '<br><title>one</title><b>two</b><br>' . $close;
+
+		$this->assertSame( $html, WP_HTML_Sanitizer::sanitize( $html ) );
+		$this->assertNull( WP_HTML_Sanitizer::sanitize( $open . '<b><br></b>' . $close ) );
+	}
+
+	/**
 	 * The input limit counts every element, including removed and unwrapped ancestors.
 	 */
 	public function test_input_nesting_limit(): void {
@@ -210,6 +286,12 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'incomplete comment'           => array( '<!--' ),
 			'unsupported parser input'     => array( '<plaintext>text' ),
 			'scripting-dependent parsing'  => array( '<noscript>x</noscript>', array() ),
+			'unwrapped noscript'           => array(
+				'<noscript>one</noscript>',
+				array( 'replaceWithChildrenElements' => array( 'noscript' ) ),
+			),
+			'SVG in select'                => array( '<select><svg></svg></select>', array() ),
+			'MathML in select'             => array( '<select><option><math><mi>x</mi></math></option></select>', array() ),
 			'raw text markup'              => array( '<xmp><b></xmp>', array() ),
 			'unsafe element name'          => array( '<a"b>text</a"b>', array() ),
 			'unwrapped ancestor closes'    => array(
@@ -233,6 +315,17 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'implied element on reparse'   => array(
 				'<table><tr><td>x',
 				array( 'replaceWithChildrenElements' => array( 'tbody' ) ),
+			),
+			'changed markup on reparse'    => array(
+				'<svg><desc><p>x</p></desc></svg>',
+				array(
+					'replaceWithChildrenElements' => array(
+						array(
+							'name'      => 'desc',
+							'namespace' => 'http://www.w3.org/2000/svg',
+						),
+					),
+				),
 			),
 			'changed namespace on reparse' => array(
 				'<svg><foreignObject><a>text</a></foreignObject></svg>',
