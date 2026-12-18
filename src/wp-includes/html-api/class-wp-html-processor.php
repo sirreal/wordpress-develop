@@ -5392,6 +5392,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	/**
 	 * Returns the value of a requested attribute from a matched tag opener if that attribute exists.
 	 *
+	 * Reconstructed formatting elements report the attributes parsed from the
+	 * original start tag. Editing that tag does not change copies in the current
+	 * traversal. Parse the result of get_updated_html() to see the edits on copies.
+	 *
 	 * Example:
 	 *
 	 *     $p = WP_HTML_Processor::create_fragment( '<div enabled class="test" data-test-id="14">Test</div>' );

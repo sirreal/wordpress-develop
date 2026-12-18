@@ -119,6 +119,12 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertFalse( $processor->set_attribute( 'data-id', 'other' ) );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( 'B', $processor->get_modifiable_text() );
+
+		$reparsed = WP_HTML_Processor::create_fragment( $processor->get_updated_html() );
+		$this->assertTrue( $reparsed->next_tag( 'B' ) );
+		$this->assertTrue( $reparsed->next_tag( 'B' ) );
+		$this->assertSame( 'edited', $reparsed->get_attribute( 'class' ) );
+		$this->assertNull( $reparsed->get_attribute( 'data-id' ) );
 	}
 
 	/**
