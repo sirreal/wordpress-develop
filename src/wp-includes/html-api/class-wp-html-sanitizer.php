@@ -93,7 +93,7 @@ final class WP_HTML_Sanitizer {
 		$output       = '';
 		$namespaces   = '';
 		$stack        = array();
-		$output_depth = 2; // HTML and BODY.
+		$output_depth = $processor->get_current_depth();
 
 		while ( $processor->next_token() ) {
 			// A null closer suppresses the subtree. An empty closer unwraps the element.
