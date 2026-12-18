@@ -158,4 +158,27 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( 'X', $processor->get_modifiable_text() );
 	}
+
+	/**
+	 * @covers ::next_token
+	 * @covers ::get_breadcrumbs
+	 */
+	public function test_lookahead_does_not_retain_bookmarks_for_reconstructed_entries() {
+		$parser = new class( '', WP_HTML_Processor::CONSTRUCTOR_UNLOCK_CODE ) extends WP_HTML_Processor {
+			const MAX_BOOKMARKS = 20;
+		};
+
+		// The B elements leave the stack before the inner SPAN elements open.
+		$html = '<i><span>';
+		for ( $i = 0; $i < 10; ++$i ) {
+			$html .= "<b id={$i}>";
+		}
+		$html .= '</span><div>x' . str_repeat( '<span>', 10 ) . '</i>y';
+
+		$processor = $parser::create_fragment( $html );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV' ), $processor->get_breadcrumbs() );
+		$this->assertFalse( $processor->next_tag( 'DIV' ) );
+		$this->assertNull( $processor->get_last_error() );
+	}
 }

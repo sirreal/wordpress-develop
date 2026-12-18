@@ -6401,15 +6401,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				continue;
 			}
 
+			// Scan each range once, even when many entries are off the stack or out of scope.
 			if ( $this->bookmark_counter > $this->scanned_through ) {
-				foreach ( $this->state->active_formatting_elements->walk_up() as $entry ) {
-					if ( 'marker' === $entry->node_name ) {
-						break;
-					}
-					if ( $this->state->stack_of_open_elements->has_element_in_scope( $entry ) ) {
-						$this->scan_for_adoptions();
-						break;
-					}
+				$entry = $this->state->active_formatting_elements->current_node();
+				if ( $entry && 'marker' !== $entry->node_name ) {
+					$this->scan_for_adoptions();
 				}
 			}
 
