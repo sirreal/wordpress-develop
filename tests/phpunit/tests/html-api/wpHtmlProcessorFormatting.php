@@ -196,4 +196,20 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertFalse( $processor->next_tag( 'DIV' ) );
 		$this->assertNull( $processor->get_last_error() );
 	}
+
+	/**
+	 * @covers ::next_token
+	 * @covers ::get_last_error
+	 */
+	public function test_lookahead_preserves_events_before_unsupported_input() {
+		// The outer I keeps the scan active until the PLAINTEXT token.
+		$processor = WP_HTML_Processor::create_fragment( '<i><b><!--a--><div><!--b-->x</b><!--c--><plaintext>' );
+		$events    = array();
+		while ( $processor->next_token() ) {
+			$events[] = $processor->serialize_token();
+		}
+
+		$this->assertSame( array( '<i>', '<b>', '<!--a-->', '</b>', '<div>', '<b>', '<!--b-->', 'x', '</b>', '<!--c-->' ), $events );
+		$this->assertSame( WP_HTML_Processor::ERROR_UNSUPPORTED, $processor->get_last_error() );
+	}
 }
