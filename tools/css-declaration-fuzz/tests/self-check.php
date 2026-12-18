@@ -38,9 +38,66 @@ css_declaration_fuzz_check(
 );
 
 \CssDeclarationFuzz\Bootstrap::load();
-$eof = WP_HTML_Style_Attribute_Processor::create( 'color: var(--x' );
+$eof = new WP_HTML_Style_Attribute_Processor( 'color: var(--x' );
 css_declaration_fuzz_check( $eof->append_declaration( 'background', 'white' ), 'EOF repair append succeeds' );
 css_declaration_fuzz_check( 'color: var(--x); background: white;' === $eof->get_updated_style(), 'EOF repair is precise' );
+
+$collect = static function () {
+	$failures = array();
+	$check    = static function ( bool $condition, string $invariant, array $detail = array() ) use ( &$failures ): void {
+		if ( ! $condition ) {
+			$failures[] = $invariant;
+		}
+	};
+	return array( &$failures, $check );
+};
+
+$tricky = array(
+	'', 'a', '<!/**/--x', '--/**/>', "a\\\n b", 'uRl(a b', 'URL( x )', 'url(a', '1\\65 3', '1e3px', '#1a', '#-1', '#\\31 a',
+	"\"open\\", "'bad\nx", "/* open", 'calc(1px + (2px', 'f([{', "\0\xc0\xed\xa0\x80", "a\r\nb\fc", '@\\31', '-\\', '\\',
+	'u\\72l(x)', '\\75 rl(x)', 'url(\\29 )', 'a/**/b', '1/**/%', '.5', '+.5', '-->', '<!--', 'é中', "\u{FEFF}x",
+);
+foreach ( $tricky as $css ) {
+	list( $failures, $check ) = $collect();
+	$types      = array();
+	$operations = array();
+	\CssDeclarationFuzz\TokenChecks::roundtrip( $css, $check, $types, $operations );
+	css_declaration_fuzz_check( empty( $failures ), 'token round trip of ' . json_encode( \CssDeclarationFuzz\printable_bytes( $css ) ) . ': ' . implode( ', ', $failures ) );
+}
+
+$view = static function ( string $css ): array {
+	$check = static function (): void {};
+	return \CssDeclarationFuzz\TokenChecks::parsed_view( \CssDeclarationFuzz\TokenChecks::tokenize( $css, $check, 'self-check' ) );
+};
+css_declaration_fuzz_check( $view( 'a/**/b' ) !== $view( 'ab' ), 'parsed view keeps separate tokens separate' );
+css_declaration_fuzz_check( $view( 'a/**/ /**/b' ) === $view( 'a b' ), 'parsed view collapses whitespace runs broken by comments' );
+css_declaration_fuzz_check( $view( 'f([' ) === $view( 'f([])' ), 'parsed view closes open blocks' );
+css_declaration_fuzz_check( $view( 'f(]' ) === $view( 'f(])' ), 'parsed view ignores closers that do not match the innermost block' );
+css_declaration_fuzz_check( $view( '"a' ) === $view( '"a"' ), 'parsed view ignores missing closing quotes' );
+
+$last_complete = static function ( string $css ): bool {
+	$check  = static function (): void {};
+	$tokens = \CssDeclarationFuzz\TokenChecks::tokenize( $css, $check, 'self-check' );
+	return end( $tokens )->is_complete_token();
+};
+foreach ( array( '"abc', 'url(a', 'url(a b', '/* x', 'a\\', '#a\\', "'a\\" ) as $css ) {
+	css_declaration_fuzz_check( ! $last_complete( $css ), 'incomplete last token in ' . $css );
+}
+foreach ( array( '"abc"', 'url(a)', 'calc(', 'a', '1px', '\\\\', "a\\\n" ) as $css ) {
+	css_declaration_fuzz_check( $last_complete( $css ), 'complete last token in ' . $css );
+}
+
+for ( $seed = 1; $seed <= 50; $seed++ ) {
+	list( $failures, $check ) = $collect();
+	$operations = array();
+	\CssDeclarationFuzz\TokenChecks::builder( $seed, $check, $operations );
+	css_declaration_fuzz_check( empty( $failures ), "builder seed {$seed}: " . implode( ', ', $failures ) );
+}
+
+$exhausted = new WP_HTML_Style_Attribute_Processor( 'a: b' );
+while ( $exhausted->next_declaration() ) {
+}
+css_declaration_fuzz_check( $exhausted->append_declaration( 'c', 'd' ) && ! $exhausted->next_declaration(), 'the cursor does not visit appended declarations' );
 
 $buckets = array();
 for ( $seed = 1; $seed <= 300; $seed++ ) {
@@ -51,7 +108,7 @@ for ( $seed = 1; $seed <= 300; $seed++ ) {
 	css_declaration_fuzz_check( empty( $result['failures'] ), "seed {$seed} is clean: " . json_encode( $result['failures'] ) );
 }
 
-foreach ( array( 'structured', 'mutated', 'eof-repair', 'raw-bytes' ) as $bucket ) {
+foreach ( array( 'structured', 'mutated', 'eof-repair', 'raw-bytes', 'token-stream' ) as $bucket ) {
 	css_declaration_fuzz_check( isset( $buckets[ $bucket ] ), "bucket {$bucket} is reachable" );
 }
 

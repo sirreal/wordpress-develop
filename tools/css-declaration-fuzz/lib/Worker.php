@@ -40,45 +40,9 @@ class Worker {
 		};
 
 		$guard(
-			'token-partition',
-			static function () use ( $style, $check, &$token_types ): void {
-				$processor = \WP_CSS_Token_Processor::create( $style );
-				$check( null !== $processor, 'token-create-rejected' );
-				if ( null === $processor ) {
-					return;
-				}
-
-				$expected_start = 0;
-				$iterations     = 0;
-				$limit          = max( 32, strlen( $style ) * 2 + 32 );
-				while ( $processor->next_token() ) {
-					if ( ++$iterations > $limit ) {
-						$check( false, 'token-no-forward-progress', array( 'limit' => $limit ) );
-						break;
-					}
-
-					$type   = $processor->get_token_type();
-					$start  = $processor->get_token_start();
-					$length = $processor->get_token_length();
-					$raw    = $processor->get_unnormalized_token();
-					$check( is_string( $type ), 'token-type-null', array( 'iteration' => $iterations ) );
-					$check( is_int( $start ) && is_int( $length ) && $length > 0, 'token-invalid-range', array( 'start' => $start, 'length' => $length ) );
-					if ( ! is_int( $start ) || ! is_int( $length ) || $length <= 0 ) {
-						break;
-					}
-					$check( $expected_start === $start, 'token-range-gap-or-overlap', array( 'expectedStart' => $expected_start, 'actualStart' => $start ) );
-					$check( substr( $style, $start, $length ) === $raw, 'token-raw-range-mismatch', array( 'start' => $start, 'length' => $length ) );
-					$expected_start = $start + $length;
-					$token_types[ (string) $type ] = ( $token_types[ (string) $type ] ?? 0 ) + 1;
-
-					// Exercise every public token view while the token is current.
-					$processor->get_normalized_token();
-					$processor->get_token_value();
-					$processor->get_token_unit();
-					$processor->get_token_type_flag();
-				}
-
-				$check( strlen( $style ) === $expected_start, 'token-range-tail-gap', array( 'expectedEnd' => strlen( $style ), 'actualEnd' => $expected_start ) );
+			'token-roundtrip',
+			static function () use ( $style, $check, &$token_types, &$operations ): void {
+				TokenChecks::roundtrip( $style, $check, $token_types, $operations );
 			}
 		);
 
@@ -86,7 +50,7 @@ class Worker {
 		$guard(
 			'traversal',
 			static function () use ( $style, $case, $check, &$snapshot ): void {
-				$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+				$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 				$check( null === $processor->get_property_name(), 'getter-property-valid-before-cursor' );
 				$check( null === $processor->is_important(), 'getter-important-valid-before-cursor' );
 				$check( $style === $processor->get_updated_style(), 'style-noop-before-parse-not-identity' );
@@ -121,7 +85,7 @@ class Worker {
 						)
 					);
 					$actual    = array();
-					$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 					$limit     = count( $snapshot ) + 2;
 					while ( $processor->next_declaration( $query ) ) {
 						$actual[] = array(
@@ -137,12 +101,53 @@ class Worker {
 			);
 		}
 
+		$guard(
+			'serialize-declaration',
+			static function () use ( $style, $check, &$operations ): void {
+				$processor = new \WP_HTML_Style_Attribute_Processor( $style );
+				while ( $processor->next_declaration() ) {
+					$name      = $processor->get_property_name();
+					$important = $processor->is_important();
+					$value     = $processor->get_value();
+					$text      = $processor->serialize_declaration();
+					$tokens    = iterator_to_array( $processor->get_value_tokens(), false );
+					$check(
+						$value === \WP_CSS_Token_Serializer::serialize( $tokens ),
+						'get-value-not-serialized-tokens',
+						array( 'name' => $name, 'value' => printable_bytes( (string) $value ) )
+					);
+
+					$reread = new \WP_HTML_Style_Attribute_Processor( $text );
+					$found  = $reread->next_declaration();
+					$same   = $found
+						&& $name === $reread->get_property_name()
+						&& $important === $reread->is_important()
+						&& $value === $reread->get_value()
+						&& $text === $reread->serialize_declaration()
+						&& ! $reread->next_declaration();
+					$check(
+						$same,
+						'serialize-declaration-roundtrip-mismatch',
+						array(
+							'name'          => $name,
+							'important'     => $important,
+							'value'         => printable_bytes( (string) $value ),
+							'text'          => printable_bytes( (string) $text ),
+							'rereadName'    => $found ? $reread->get_property_name() : null,
+							'rereadValue'   => $found ? printable_bytes( (string) $reread->get_value() ) : null,
+						)
+					);
+					$operations['serializeDeclaration.checked'] = 1;
+				}
+			}
+		);
+
 		if ( ! empty( $snapshot ) ) {
 			$ordinal = $seed % count( $snapshot );
 			$guard(
 				'set-value',
 				static function () use ( $style, $snapshot, $ordinal, $seed, $check, &$operations ): void {
-					$processor  = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor  = new \WP_HTML_Style_Attribute_Processor( $style );
 					$positioned = self::position( $processor, $ordinal );
 					$check( $positioned, 'set-value-position-failed', array( 'ordinal' => $ordinal ) );
 					if ( ! $positioned ) {
@@ -175,7 +180,7 @@ class Worker {
 				'invalid-set-value',
 				static function () use ( $style, $snapshot, $ordinal, $seed, $check ): void {
 					$invalid_values = array( 'red; color: blue', "'bad\nstring'", 'var(--x', 'red !important', '/* comment only */' );
-					$processor      = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor      = new \WP_HTML_Style_Attribute_Processor( $style );
 					if ( ! self::position( $processor, $ordinal ) ) {
 						return;
 					}
@@ -192,7 +197,7 @@ class Worker {
 			$guard(
 				'set-important',
 				static function () use ( $style, $snapshot, $ordinal, $check, &$operations ): void {
-					$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 					if ( ! self::position( $processor, $ordinal ) ) {
 						return;
 					}
@@ -201,6 +206,7 @@ class Worker {
 					$success = $processor->set_important( $wanted );
 					$operations['setImportant.' . ( $success ? 'success' : 'refused' )] = 1;
 					if ( ! $success ) {
+						$check( false, 'set-important-refused-on-declaration' );
 						$check( $before === $processor->get_updated_style(), 'set-important-failure-not-atomic' );
 						return;
 					}
@@ -218,7 +224,7 @@ class Worker {
 			$guard(
 				'remove',
 				static function () use ( $style, $snapshot, $ordinal, $check, &$operations ): void {
-					$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 					if ( ! self::position( $processor, $ordinal ) ) {
 						return;
 					}
@@ -241,7 +247,7 @@ class Worker {
 			$guard(
 				'empty-set-value',
 				static function () use ( $style, $snapshot, $ordinal, $check, &$operations ): void {
-					$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 					if ( ! self::position( $processor, $ordinal ) ) {
 						return;
 					}
@@ -264,7 +270,7 @@ class Worker {
 			$guard(
 				'mutation-sequence',
 				static function () use ( $style, $snapshot, $ordinal, $seed, $check, &$operations ): void {
-					$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+					$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 					if ( ! self::position( $processor, $ordinal ) ) {
 						$check( false, 'mutation-sequence-position-failed', array( 'ordinal' => $ordinal ) );
 						return;
@@ -308,8 +314,12 @@ class Worker {
 					array_splice( $expected, $ordinal, 1 );
 					$check( $expected === self::capture_style( $processor->get_updated_style() ), 'mutation-sequence-remove-reparse-mismatch' );
 					$check( null === $processor->get_property_name(), 'mutation-sequence-remove-left-valid-cursor' );
-					$check( $processor->next_declaration(), 'mutation-sequence-next-after-remove-failed' );
-					$check( $expected[ $ordinal ]['name'] === $processor->get_property_name(), 'mutation-sequence-next-after-remove-mismatch' );
+					// The cursor does not visit the appended declaration, the last entry in $expected.
+					$has_next = $ordinal < count( $snapshot ) - 1;
+					$check( $has_next === $processor->next_declaration(), 'mutation-sequence-next-after-remove-mismatch', array( 'expectedNext' => $has_next, 'actual' => $processor->get_property_name() ) );
+					if ( $has_next ) {
+						$check( $expected[ $ordinal ]['name'] === $processor->get_property_name(), 'mutation-sequence-next-after-remove-mismatch', array( 'expected' => $expected[ $ordinal ]['name'], 'actual' => $processor->get_property_name() ) );
+					}
 					$operations['mutationSequence.completed'] = 1;
 				}
 			);
@@ -318,7 +328,7 @@ class Worker {
 		$guard(
 			'off-cursor-mutations',
 			static function () use ( $style, $check ): void {
-				$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+				$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 				$before    = $processor->get_updated_style();
 				$check( ! $processor->set_value( 'red' ), 'off-cursor-set-value-succeeded' );
 				$check( ! $processor->set_important( true ), 'off-cursor-set-important-succeeded' );
@@ -330,7 +340,7 @@ class Worker {
 		$guard(
 			'append',
 			static function () use ( $style, $snapshot, $seed, $case, $check, &$operations ): void {
-				$processor  = \WP_HTML_Style_Attribute_Processor::create( $style );
+				$processor  = new \WP_HTML_Style_Attribute_Processor( $style );
 				$before     = $processor->get_updated_style();
 				$name       = CaseGenerator::append_property( $seed );
 				$important  = 0 === $seed % 2;
@@ -357,7 +367,7 @@ class Worker {
 		$guard(
 			'invalid-append',
 			static function () use ( $style, $seed, $check ): void {
-				$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+				$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 				$before    = $processor->get_updated_style();
 				$check( ! $processor->append_declaration( 'bad:name', CaseGenerator::mutation_value( $seed ) ), 'unsafe-append-property-accepted' );
 				$check( $before === $processor->get_updated_style(), 'unsafe-append-property-not-atomic' );
@@ -369,7 +379,7 @@ class Worker {
 		$guard(
 			'exhausted-cursor-append',
 			static function () use ( $style, $snapshot, $seed, $case, $check, &$operations ): void {
-				$processor = \WP_HTML_Style_Attribute_Processor::create( $style );
+				$processor = new \WP_HTML_Style_Attribute_Processor( $style );
 				while ( $processor->next_declaration() ) {
 				}
 				$name    = 'exhausted-fuzz-' . ( $seed % 31 );
@@ -382,8 +392,7 @@ class Worker {
 					return;
 				}
 				$check( null === $processor->get_property_name(), 'exhausted-append-revalidated-cursor' );
-				$check( $processor->next_declaration(), 'exhausted-append-not-reachable' );
-				$check( $name === $processor->get_property_name(), 'exhausted-append-reached-wrong-declaration' );
+				$check( ! $processor->next_declaration(), 'exhausted-append-visited-by-cursor', array( 'name' => $processor->get_property_name() ) );
 				$expected   = $snapshot;
 				$expected[] = array( 'name' => $name, 'important' => false );
 				$check( $expected === self::capture_style( $processor->get_updated_style() ), 'exhausted-append-reparse-mismatch' );
@@ -391,20 +400,9 @@ class Worker {
 		);
 
 		$guard(
-			'builder-string',
-			static function () use ( $seed, $check ): void {
-				$payload   = substr( hash( 'sha256', 'builder:' . $seed, true ), 0, 24 ) . "\0\r\n\f";
-				$css       = \WP_CSS_Token_Processor::serialize_string( $payload );
-				$processor = \WP_CSS_Token_Processor::create( $css );
-				$check( null !== $processor && $processor->next_token(), 'builder-string-not-tokenized' );
-				if ( null === $processor || null === $processor->get_token_type() ) {
-					return;
-				}
-				$expected = wp_scrub_utf8( $payload );
-				$expected = str_replace( array( "\r\n", "\r", "\f", "\0" ), array( "\n", "\n", "\n", "\u{FFFD}" ), $expected );
-				$check( \WP_CSS_Token_Processor::TOKEN_STRING === $processor->get_token_type(), 'builder-string-wrong-token-type' );
-				$check( $expected === $processor->get_token_value(), 'builder-string-roundtrip-mismatch' );
-				$check( ! $processor->next_token(), 'builder-string-emitted-extra-token' );
+			'builder',
+			static function () use ( $seed, $check, &$operations ): void {
+				TokenChecks::builder( $seed, $check, $operations );
 			}
 		);
 
@@ -477,7 +475,7 @@ class Worker {
 	/** @return array<int,array{name:string,important:bool}> */
 	public static function capture_style( string $style ): array {
 		Bootstrap::load();
-		return self::capture_processor( \WP_HTML_Style_Attribute_Processor::create( $style ), strlen( $style ) );
+		return self::capture_processor( new \WP_HTML_Style_Attribute_Processor( $style ), strlen( $style ) );
 	}
 
 	/** @return array<int,array{name:string,important:bool}> */
