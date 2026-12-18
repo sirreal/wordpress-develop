@@ -1,5 +1,38 @@
 # CSS declaration-list fuzzer findings
 
+## Tokenizer and serializer update
+
+Date: 2026-12-18
+
+Code base: merges of `css-api/style-ident-builder` `ed849c7848`,
+`css-api/token-flags` `4a27e5aa1b`, `css-api/serializer-builder` `f32ef6c349`,
+`css-api/comment-token` `b07eb64790`, `css-api/function-case-tests`
+`2c92c67582` and `css-api/tokenizer-corpus-140` `70bcf14cac`. Fuzzer at
+`d895fd8296`.
+
+PHP: 8.6.1
+
+A smoke run of seeds 1 to 60,000 finished in 90 seconds with zero invariant
+failures, crashes, or timeouts: 27,214 structured, 11,810 mutated, 4,813
+eof-repair, 4,128 raw-bytes and 12,035 token-stream cases. Every token type was
+reached; 9,276 inputs ended in an incomplete token. Seeds 100,000,001 to
+100,002,000 were also clean.
+
+To show the new checks detect faults, two bugs were injected into `src/` for
+one 1,000-seed run and then reverted: the serializer writing no comment
+between a marked pair, and `WP_CSS_Builder::string()` not escaping `"`. The
+run reported `serialize-roundtrip-mismatch`, `serialize-not-idempotent`,
+`serialized-token-incomplete`, `builder-string-mismatch`,
+`builder-url-mismatch` and the `builder-declaration-*` signatures.
+
+phpdbg line coverage over 1,000 seeds: `WP_CSS_Token` 47/48, token processor
+476/515, serializer 65/67, builder 64/64, style attribute processor 358/404;
+1,010/1,098 lines (92.0%) in total.
+
+Seeds before this update select different inputs: the bucket weights changed
+when `token-stream` was added.
+
+
 ## Audited baseline run
 
 Date: 2026-08-26

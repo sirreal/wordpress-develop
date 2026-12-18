@@ -4,70 +4,91 @@ This is personal development tooling for the proposed CSS APIs. It is not part
 of the WordPress Core proposal and is intentionally kept in a tooling-only
 branch.
 
-The target drives `WP_HTML_Style_Attribute_Processor` with decoded CSS
-declaration-list text. Because that processor is built on
-`WP_CSS_Token_Processor`, every case also exercises the proposed low-level CSS
-tokenizer.
+The fuzzer drives the proposed CSS API: `WP_CSS_Token_Processor`,
+`WP_CSS_Token`, `WP_CSS_Token_Serializer`, `WP_CSS_Builder` and
+`WP_HTML_Style_Attribute_Processor`. `lib/Bootstrap.php` loads those files and
+their UTF-8 helpers directly, so no database or `wp-tests-config.php` is needed.
 
-## Branch and PR stack
+## Code base
 
-The intended ownership boundary is:
+This branch adds only `tools/css-declaration-fuzz/` on top of merges of these
+heads (sirreal/wordpress-develop PRs):
 
-```text
-WordPress trunk
-└── #92  css-api/css-token-processor-foundations
-    └── #78  css-token-style-attr-processor
-        └── html-css-fuzz-style-attribute-processor  (personal tooling; do not propose)
-```
+| branch | PR | head |
+|---|---|---|
+| `css-api/style-ident-builder` (style attribute processor, on `css-token-style-attr-processor` `f3d202843a` and `css-api/css-token-processor-foundations` `b36731547a`) | #127 | `ed849c7848` |
+| `css-api/token-flags` | #125 | `4a27e5aa1b` |
+| `css-api/serializer-builder` | #130 | `f32ef6c349` |
+| `css-api/comment-token` | #126 | `b07eb64790` |
+| `css-api/function-case-tests` | #133 | `2c92c67582` |
+| `css-api/tokenizer-corpus-140` | #124 | `70bcf14cac` |
 
-- [PR #92](https://github.com/sirreal/wordpress-develop/pull/92) is the
-  tokenizer and builder foundation.
-- [PR #78](https://github.com/sirreal/wordpress-develop/pull/78) is the public
-  style-attribute/declaration-list processor proposed on top of that foundation.
-- This branch adds only `tools/css-declaration-fuzz/`.
-- The older `html-css-fuzz-css-token-processor` branch remains the selector
-  fuzzer's historical integration branch. It is useful tooling, but its
-  tokenizer lineage is not the exact final #92 snapshot and it should not be
-  used as the base for the Core proposal.
+Every path outside `tools/css-declaration-fuzz/` matches a clean merge of those
+six heads. `state.json` records the branch and SHA of each run.
+
+## Inputs
+
+Each deterministic seed selects one of five buckets:
+
+- `structured` (45%): valid generated declaration lists with an independent
+  expected sequence of property names and priorities;
+- `mutated` (20%): structured input damaged by truncation, deletion,
+  duplication, control bytes, invalid UTF-8, or syntax insertion;
+- `eof-repair` (8%): declarations with functions or blocks implicitly closed at
+  EOF;
+- `raw-bytes` (7%): arbitrary bounded byte strings biased toward CSS syntax;
+- `token-stream` (20%): concatenated CSS fragments that reach escapes, NUL,
+  invalid UTF-8, CR/LF/FF, non-ASCII names, mixed-case `url(`, every token
+  type, and strings, URLs, comments, escapes and blocks left open at EOF.
+
+Builder checks take a separate value per seed (`CaseGenerator::builder_value()`)
+built from quotes, `\`, CSS punctuation, controls, NUL, invalid UTF-8 and
+non-ASCII code points inside and outside the CSS ident ranges.
 
 ## What is checked
 
-Each deterministic seed selects one of four buckets:
+Every case, on the generated style:
 
-- `structured`: valid generated declaration lists with an independent expected
-  sequence of property names and priorities;
-- `mutated`: structured input damaged by truncation, deletion, duplication,
-  control bytes, invalid UTF-8, or syntax insertion;
-- `eof-repair`: declarations with functions or blocks implicitly closed at EOF;
-- `raw-bytes`: arbitrary bounded byte strings biased toward CSS syntax.
-
-The worker checks:
-
-- tokenizer byte ranges form an exact, gap-free partition of the input;
-- raw token slices agree with reported byte offsets;
-- tokenization and declaration traversal terminate and are deterministic;
-- no-op tokenization and traversal preserve the exact source;
-- repeated updates to one URL or string token supersede the earlier update;
+- `token-*`: token offsets from `get_token()` and the processor agree and
+  partition the input with no gaps or overlaps; only the last token may be
+  incomplete, and `is_complete_token()` is false exactly when appending `;` to
+  the input extends the last token;
+- `serialize-*`: `WP_CSS_Token_Serializer::serialize()` output is valid UTF-8
+  without NUL, re-tokenizes to the same token types, values, units and flags as
+  the parser sees the input (comments dropped, each whitespace run as one token,
+  open blocks closed), contains only complete tokens, and does not change when
+  serialized again;
+- `get-value-*`, `serialize-declaration-*`: for every declaration,
+  `get_value()` equals the serialized value tokens, and
+  `serialize_declaration()` reparses to one declaration with the same name,
+  priority, value and serialization;
+- declaration traversal terminates, is deterministic, and leaves the style
+  unchanged without edits;
 - structured declarations match the generated property/priority model;
 - filtered traversal agrees with unfiltered traversal, including custom-property
   case sensitivity;
 - successful value and priority changes preserve declaration-list structure
-  after reparsing and are idempotent;
+  after reparsing and are idempotent; `set_important()` succeeds on every
+  declaration;
 - mixed set, priority, append, replace, remove, and advance sequences preserve
   the logical cursor and declaration order;
 - failed mutations are atomic and leave the cursor in place;
 - removal deletes exactly one logical declaration;
-- append creates exactly one declaration and performs precise EOF repair;
+- append creates exactly one declaration at the end, and the cursor does not
+  visit it;
 - unsafe property names, top-level semicolons, top-level `!important`, bad
   strings, and unclosed mutation values are rejected;
-- `WP_CSS_Builder::string()` round-trips arbitrary bytes through the tokenizer.
+- `builder-*`: `WP_CSS_Builder::string()`, `url()`, `ident()` (as an ident,
+  function name, at-keyword and id hash) and `escape_name()` (as a hash)
+  re-tokenize to exactly the intended tokens with the intended decoded value
+  (invalid UTF-8 scrubbed, NUL as U+FFFD), and string and URL values appended
+  to a declaration read back through `get_value_tokens()`.
 
-The public processor intentionally has no value getter. The oracle therefore
-compares observable declaration names/priorities and mutation behavior, not
-property-specific value semantics. It also does not claim browser independence:
-the structured model is independent of the declaration-list parser, but both
-the target and model ultimately rely on the proposed tokenizer for escape
-decoding. A future browser or Lexbor differential would strengthen this.
+The oracle compares tokens, declaration names, priorities and serialized values,
+not property-specific value semantics. It does not claim browser independence:
+the round-trip and builder checks compare the tokenizer with itself, so a
+decoding error the serializer and builder share with the tokenizer goes
+unnoticed. A browser or Lexbor differential would strengthen this.
 
 ## Usage
 
@@ -83,6 +104,29 @@ Run bounded, process-isolated fuzzing:
 php tools/css-declaration-fuzz/runner.php \
     --max-seeds 10000 \
     --duration-seconds 120
+```
+
+Runner flags: `--start-seed N` (default 1), `--max-seeds N` (default 1000,
+must be positive), `--duration-seconds N` (default 120; 0 means no time limit),
+`--chunk-size N` (seeds per worker process, default 100), `--timeout-ms N` (per
+chunk), `--output-dir DIR` and `--stop-on-failure`. The run stops at whichever
+of `--max-seeds` and `--duration-seconds` comes first. The runner has no lane
+option: run one runner per lane with disjoint seed ranges, each with its own
+output directory. One lane runs about 650 seeds per second on an Apple Silicon
+Mac, so a 7200-second lane uses under 5,000,000 seeds:
+
+```sh
+run_id=run-$(date -u +%Y%m%d-%H%M%S)
+mkdir -p artifacts/css-declaration-fuzz/$run_id
+for lane in 1 2; do
+    php tools/css-declaration-fuzz/runner.php \
+        --start-seed $(( (lane - 1) * 100000000 + 1 )) \
+        --max-seeds 100000000 \
+        --duration-seconds 7200 \
+        --output-dir artifacts/css-declaration-fuzz/$run_id/lane-$lane \
+        > artifacts/css-declaration-fuzz/$run_id/lane-$lane.log 2>&1 &
+done
+wait
 ```
 
 Artifacts are written under `artifacts/css-declaration-fuzz/`:
@@ -117,4 +161,5 @@ phpdbg -qrr tools/css-declaration-fuzz/coverage.php --seeds 2000
 
 The runner never runs unbounded: `--max-seeds` must be positive. Worker chunks
 are isolated so fatal errors and timeouts can be attributed to individual
-seeds.
+seeds. `replay.php --style-base64` and `minimize.php` replace only the style;
+builder failures record the builder value in `detail.valueBase64`.
