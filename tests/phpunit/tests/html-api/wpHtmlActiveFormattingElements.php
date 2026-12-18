@@ -133,4 +133,26 @@ class Tests_HtmlApi_WpHtmlActiveFormattingElements extends WP_UnitTestCase {
 		$this->assertTrue( $list->contains_node( $two ) );
 		$this->assertSame( 6, $list->count() );
 	}
+
+	/**
+	 * The index must evict the replacement when its group reaches four again.
+	 */
+	public function test_limit_after_replacement_and_removal() {
+		$list = new WP_HTML_Active_Formatting_Elements();
+		$one  = new WP_HTML_Token( null, 'B', false );
+		$two  = clone $one;
+		$copy = clone $one;
+		$list->push( $one );
+		$list->push( $two );
+		$list->push( clone $one );
+		$list->push( new WP_HTML_Token( null, 'I', false ) );
+
+		$this->assertTrue( $list->replace_node( $one, $copy ) );
+		$this->assertTrue( $list->remove_node( $two ) );
+		$list->push( clone $one );
+		$this->assertTrue( $list->contains_node( $copy ) );
+		$list->push( clone $one );
+		$this->assertFalse( $list->contains_node( $copy ) );
+		$this->assertSame( 4, $list->count() );
+	}
 }

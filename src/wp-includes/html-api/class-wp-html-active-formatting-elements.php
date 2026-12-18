@@ -174,26 +174,49 @@ class WP_HTML_Active_Formatting_Elements {
 	public function remove_node( WP_HTML_Token $token ) {
 		if ( $token === $this->current_node() ) {
 			array_pop( $this->stack );
-			if ( count( $this->stack ) < 3 || 'marker' === $token->node_name ) {
-				$this->equivalent_entries = null;
-			} elseif ( null !== $this->equivalent_entries ) {
-				$key = self::equivalence_key( $token );
-				array_pop( $this->equivalent_entries[ $key ] );
-				if ( empty( $this->equivalent_entries[ $key ] ) ) {
-					unset( $this->equivalent_entries[ $key ] );
-				}
+		} else {
+			$index = array_search( $token, $this->stack, true );
+			if ( false === $index ) {
+				return false;
 			}
-			return true;
+			array_splice( $this->stack, $index, 1 );
 		}
 
-		$index = array_search( $token, $this->stack, true );
-		if ( false === $index ) {
-			return false;
+		if ( count( $this->stack ) < 3 || 'marker' === $token->node_name ) {
+			$this->equivalent_entries = null;
+		} elseif ( null !== $this->equivalent_entries ) {
+			$this->update_equivalent_entries( $token );
 		}
 
-		$this->equivalent_entries = null;
-		array_splice( $this->stack, $index, 1 );
 		return true;
+	}
+
+	/**
+	 * Removes or replaces one of at most three equivalent entries.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token      $old         Entry to remove.
+	 * @param WP_HTML_Token|null $replacement Optional. Copy to put in its place.
+	 */
+	private function update_equivalent_entries( WP_HTML_Token $old, ?WP_HTML_Token $replacement = null ): void {
+		$key   = self::equivalence_key( $old );
+		$index = array_search( $old, $this->equivalent_entries[ $key ] ?? array(), true );
+		if ( false === $index ) {
+			// Entries before the last marker are outside the index.
+			return;
+		}
+
+		if ( null === $replacement ) {
+			array_splice( $this->equivalent_entries[ $key ], $index, 1 );
+			if ( empty( $this->equivalent_entries[ $key ] ) ) {
+				unset( $this->equivalent_entries[ $key ] );
+			}
+		} elseif ( self::equivalence_key( $replacement ) === $key ) {
+			$this->equivalent_entries[ $key ][ $index ] = $replacement;
+		} else {
+			$this->equivalent_entries = null;
+		}
 	}
 
 	/**
@@ -212,8 +235,10 @@ class WP_HTML_Active_Formatting_Elements {
 			return false;
 		}
 
-		$this->equivalent_entries = null;
-		$this->stack[ $index ]    = $replacement;
+		if ( null !== $this->equivalent_entries ) {
+			$this->update_equivalent_entries( $old, $replacement );
+		}
+		$this->stack[ $index ] = $replacement;
 		return true;
 	}
 
@@ -232,8 +257,15 @@ class WP_HTML_Active_Formatting_Elements {
 			return false;
 		}
 
-		$this->equivalent_entries = null;
-		array_splice( $this->stack, $index + 1, 0, array( $replacement ) );
+		if ( count( $this->stack ) === $index + 1 ) {
+			$this->stack[] = $replacement;
+			if ( null !== $this->equivalent_entries ) {
+				$this->equivalent_entries[ self::equivalence_key( $replacement ) ][] = $replacement;
+			}
+		} else {
+			$this->equivalent_entries = null;
+			array_splice( $this->stack, $index + 1, 0, array( $replacement ) );
+		}
 		return true;
 	}
 

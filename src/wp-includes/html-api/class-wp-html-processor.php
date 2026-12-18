@@ -6462,7 +6462,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$this->adoptions       = $scan->adoptions;
 		$this->scanned_through = $scan->bookmark_counter;
 
-		// Release the callbacks and their references to the lookahead parser.
+		// Break the reference cycles between the scan and its callbacks.
 		unset( $scan->state, $scan->element_queue, $scan->release_internal_bookmark_on_destruct );
 	}
 
