@@ -53,13 +53,7 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @return bool Whether the referenced node is in the stack of active formatting elements.
 	 */
 	public function contains_node( WP_HTML_Token $token ) {
-		foreach ( $this->walk_up() as $item ) {
-			if ( $token->bookmark_name === $item->bookmark_name ) {
-				return true;
-			}
-		}
-
-		return false;
+		return in_array( $token, $this->stack, true );
 	}
 
 	/**
@@ -100,7 +94,7 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @since 6.7.0
 	 */
 	public function insert_marker(): void {
-		$this->push( new WP_HTML_Token( null, 'marker', false ) );
+		$this->stack[] = new WP_HTML_Token( null, 'marker', false );
 	}
 
 	/**
@@ -113,18 +107,36 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @param WP_HTML_Token $token Push this node onto the stack.
 	 */
 	public function push( WP_HTML_Token $token ) {
-		/*
-		 * > If there are already three elements in the list of active formatting elements after the last marker,
-		 * > if any, or anywhere in the list if there are no markers, that have the same tag name, namespace, and
-		 * > attributes as element, then remove the earliest such element from the list of active formatting
-		 * > elements. For these purposes, the attributes must be compared as they were when the elements were
-		 * > created by the parser; two elements have the same attributes if all their parsed attributes can be
-		 * > paired such that the two attributes in each pair have identical names, namespaces, and values
-		 * > (the order of the attributes does not matter).
-		 *
-		 * @todo Implement the "Noah's Ark clause" to only add up to three of any given kind of formatting elements to the stack.
-		 */
-		// > Add element to the list of active formatting elements.
+		// The Noah's Ark clause allows three equivalent entries after the last marker.
+		$matches = 0;
+		for ( $i = count( $this->stack ) - 1; $i >= 0; $i-- ) {
+			$entry = $this->stack[ $i ];
+			if ( 'marker' === $entry->node_name ) {
+				break;
+			}
+
+			if (
+				$entry->node_name !== $token->node_name ||
+				$entry->namespace !== $token->namespace ||
+				count( $entry->attributes ) !== count( $token->attributes )
+			) {
+				continue;
+			}
+
+			// A valueless attribute has the empty string as its parsed value.
+			foreach ( $token->attributes as $name => $value ) {
+				$other = $entry->attributes[ $name ] ?? null;
+				if ( ( true === $value ? '' : $value ) !== ( true === $other ? '' : $other ) ) {
+					continue 2;
+				}
+			}
+
+			if ( 3 === ++$matches ) {
+				array_splice( $this->stack, $i, 1 );
+				break;
+			}
+		}
+
 		$this->stack[] = $token;
 	}
 
@@ -137,17 +149,51 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @return bool Whether the node was found and removed from the stack of active formatting elements.
 	 */
 	public function remove_node( WP_HTML_Token $token ) {
-		foreach ( $this->walk_up() as $position_from_end => $item ) {
-			if ( $token->bookmark_name !== $item->bookmark_name ) {
-				continue;
-			}
-
-			$position_from_start = $this->count() - $position_from_end - 1;
-			array_splice( $this->stack, $position_from_start, 1 );
-			return true;
+		$index = array_search( $token, $this->stack, true );
+		if ( false === $index ) {
+			return false;
 		}
 
-		return false;
+		array_splice( $this->stack, $index, 1 );
+		return true;
+	}
+
+	/**
+	 * Replaces an entry with the element reconstructed from its token.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $old         Entry to replace.
+	 * @param WP_HTML_Token $replacement Reconstructed element.
+	 * @return bool Whether the list contained the entry.
+	 */
+	public function replace_node( WP_HTML_Token $old, WP_HTML_Token $replacement ): bool {
+		$index = array_search( $old, $this->stack, true );
+		if ( false === $index ) {
+			return false;
+		}
+
+		$this->stack[ $index ] = $replacement;
+		return true;
+	}
+
+	/**
+	 * Inserts an element at the adoption agency algorithm's bookmark.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $existing    Entry immediately before the bookmark.
+	 * @param WP_HTML_Token $replacement Element to insert.
+	 * @return bool Whether the list contained the bookmarked entry.
+	 */
+	public function insert_after( WP_HTML_Token $existing, WP_HTML_Token $replacement ): bool {
+		$index = array_search( $existing, $this->stack, true );
+		if ( false === $index ) {
+			return false;
+		}
+
+		array_splice( $this->stack, $index + 1, 0, array( $replacement ) );
+		return true;
 	}
 
 	/**
