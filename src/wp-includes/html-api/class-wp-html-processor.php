@@ -949,6 +949,21 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
+	 * Indicates whether a tag is virtual or the adoption agency algorithm moved it.
+	 *
+	 * The source range of an adopted element can include end tags for
+	 * formatting elements that started outside it.
+	 *
+	 * @since 7.3.0
+	 * @internal
+	 *
+	 * @return bool Whether the tag is virtual or belongs to an adopted element.
+	 */
+	protected function is_virtual_or_adopted(): bool {
+		return $this->is_virtual() || ! empty( $this->current_element->is_adopted );
+	}
+
+	/**
 	 * Indicates if the currently-matched tag matches the given breadcrumbs.
 	 *
 	 * A "*" represents a single tag wildcard, where any tag matches, but not no tags.
@@ -6413,7 +6428,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 			$key = $block->bookmark_name;
 			if ( isset( $this->adoptions[ $key ] ) ) {
-				$events = $this->adoptions[ $key ];
+				$event->is_adopted = true;
+				$events            = $this->adoptions[ $key ];
 				array_splice( $this->element_queue, $index, 1, array_merge( $events['before'], array( $event ), $events['after'] ) );
 				unset( $this->adoptions[ $key ] );
 			}

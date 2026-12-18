@@ -68,6 +68,14 @@ class WP_HTML_Stack_Event {
 	public $provenance;
 
 	/**
+	 * Whether the adoption agency algorithm moved this element.
+	 *
+	 * @since 7.3.0
+	 * @var bool
+	 */
+	public $is_adopted = false;
+
+	/**
 	 * Constructor function.
 	 *
 	 * @since 6.6.0
