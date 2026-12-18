@@ -34,6 +34,14 @@ class WP_HTML_Token {
 	public $bookmark_name = null;
 
 	/**
+	 * Parsed attributes of a formatting element at creation time.
+	 *
+	 * @since 7.3.0
+	 * @var array<string|int, string|true>
+	 */
+	public $attributes = array();
+
+	/**
 	 * Name of node; lowercase names such as "marker" are not HTML elements.
 	 *
 	 * For HTML elements/tags this value should come from WP_HTML_Processor::get_tag().

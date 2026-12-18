@@ -237,17 +237,17 @@ class WP_HTML_Open_Elements {
 	 *
 	 * @link https://html.spec.whatwg.org/#has-an-element-in-the-specific-scope
 	 *
-	 * @param string   $tag_name         Name of tag check.
+	 * @param string|WP_HTML_Token $tag_name Name or specific element to find.
 	 * @param string[] $termination_list List of elements that terminate the search.
 	 * @return bool Whether the element was found in a specific scope.
 	 */
-	public function has_element_in_specific_scope( string $tag_name, $termination_list ): bool {
+	public function has_element_in_specific_scope( $tag_name, $termination_list ): bool {
 		foreach ( $this->walk_up() as $node ) {
 			$namespaced_name = 'html' === $node->namespace
 				? $node->node_name
 				: "{$node->namespace} {$node->node_name}";
 
-			if ( $namespaced_name === $tag_name ) {
+			if ( $node === $tag_name || $namespaced_name === $tag_name ) {
 				return true;
 			}
 
@@ -298,10 +298,10 @@ class WP_HTML_Open_Elements {
 	 *
 	 * @link https://html.spec.whatwg.org/#has-an-element-in-scope
 	 *
-	 * @param string $tag_name Name of tag to check.
+	 * @param string|WP_HTML_Token $tag_name Name or specific element to find.
 	 * @return bool Whether given element is in scope.
 	 */
-	public function has_element_in_scope( string $tag_name ): bool {
+	public function has_element_in_scope( $tag_name ): bool {
 		return $this->has_element_in_specific_scope(
 			$tag_name,
 			array(
@@ -575,7 +575,7 @@ class WP_HTML_Open_Elements {
 	 */
 	public function remove_node( WP_HTML_Token $token ): bool {
 		foreach ( $this->walk_up() as $position_from_end => $item ) {
-			if ( $token->bookmark_name !== $item->bookmark_name ) {
+			if ( $token !== $item ) {
 				continue;
 			}
 

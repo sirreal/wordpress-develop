@@ -1230,7 +1230,7 @@ class WP_HTML_Tag_Processor {
 	 * @return Generator<int, non-empty-string>
 	 */
 	public function class_list() {
-		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
+		if ( '#tag' !== $this->get_token_type() ) {
 			return;
 		}
 
@@ -1280,7 +1280,7 @@ class WP_HTML_Tag_Processor {
 	 * @return bool|null Whether the matched tag contains the given class name, or null if not matched.
 	 */
 	public function has_class( $wanted_class ): ?bool {
-		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
+		if ( '#tag' !== $this->get_token_type() ) {
 			return null;
 		}
 
@@ -3272,7 +3272,7 @@ class WP_HTML_Tag_Processor {
 	 * @return string|null
 	 */
 	public function get_qualified_attribute_name( $attribute_name ): ?string {
-		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
+		if ( '#tag' !== $this->get_token_type() ) {
 			return null;
 		}
 
