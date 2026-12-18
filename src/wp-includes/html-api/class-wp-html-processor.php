@@ -6235,9 +6235,16 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$list    = $this->state->active_formatting_elements;
 		$current = $open->current_node();
 
-		if ( $current && 'html' === $current->namespace && $subject === $current->node_name && ! $list->contains_node( $current ) ) {
-			$open->pop();
-			return;
+		if ( $current && 'html' === $current->namespace && $subject === $current->node_name ) {
+			if ( $current === $list->current_node() ) {
+				$open->pop();
+				$list->remove_node( $current );
+				return;
+			}
+			if ( ! $list->contains_node( $current ) ) {
+				$open->pop();
+				return;
+			}
 		}
 
 		for ( $pass = 0; $pass < 8; ++$pass ) {

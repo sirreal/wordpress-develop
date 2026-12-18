@@ -45,6 +45,14 @@ class WP_HTML_Active_Formatting_Elements {
 	private $stack = array();
 
 	/**
+	 * Equivalent entries since the last marker, in list order.
+	 *
+	 * @since 7.3.0
+	 * @var array<string, WP_HTML_Token[]>|null
+	 */
+	private $equivalent_entries = null;
+
+	/**
 	 * Reports if a specific node is in the stack of active formatting elements.
 	 *
 	 * @since 6.4.0
@@ -94,7 +102,8 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @since 6.7.0
 	 */
 	public function insert_marker(): void {
-		$this->stack[] = new WP_HTML_Token( null, 'marker', false );
+		$this->stack[]            = new WP_HTML_Token( null, 'marker', false );
+		$this->equivalent_entries = null;
 	}
 
 	/**
@@ -108,36 +117,50 @@ class WP_HTML_Active_Formatting_Elements {
 	 */
 	public function push( WP_HTML_Token $token ) {
 		// The Noah's Ark clause allows three equivalent entries after the last marker.
-		$matches = 0;
-		for ( $i = count( $this->stack ) - 1; $i >= 0; $i-- ) {
-			$entry = $this->stack[ $i ];
-			if ( 'marker' === $entry->node_name ) {
-				break;
-			}
+		if ( count( $this->stack ) < 3 ) {
+			$this->stack[] = $token;
+			return;
+		}
 
-			if (
-				$entry->node_name !== $token->node_name ||
-				$entry->namespace !== $token->namespace ||
-				count( $entry->attributes ) !== count( $token->attributes )
-			) {
-				continue;
-			}
-
-			// A valueless attribute has the empty string as its parsed value.
-			foreach ( $token->attributes as $name => $value ) {
-				$other = $entry->attributes[ $name ] ?? null;
-				if ( ( true === $value ? '' : $value ) !== ( true === $other ? '' : $other ) ) {
-					continue 2;
+		if ( null === $this->equivalent_entries ) {
+			$this->equivalent_entries = array();
+			foreach ( $this->walk_up() as $entry ) {
+				if ( 'marker' === $entry->node_name ) {
+					break;
 				}
-			}
-
-			if ( 3 === ++$matches ) {
-				array_splice( $this->stack, $i, 1 );
-				break;
+				$key                              = self::equivalence_key( $entry );
+				$this->equivalent_entries[ $key ] = array_merge( array( $entry ), $this->equivalent_entries[ $key ] ?? array() );
 			}
 		}
 
-		$this->stack[] = $token;
+		$key = self::equivalence_key( $token );
+		if ( 3 === count( $this->equivalent_entries[ $key ] ?? array() ) ) {
+			$earliest = array_shift( $this->equivalent_entries[ $key ] );
+			array_splice( $this->stack, array_search( $earliest, $this->stack, true ), 1 );
+		}
+
+		$this->equivalent_entries[ $key ][] = $token;
+		$this->stack[]                      = $token;
+	}
+
+	/**
+	 * Compares parsed values independent of source order and attribute syntax.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $token Formatting element.
+	 * @return string Key for the three-entry limit.
+	 */
+	private static function equivalence_key( WP_HTML_Token $token ): string {
+		$attributes = $token->attributes;
+		foreach ( $attributes as $name => $value ) {
+			if ( true === $value ) {
+				$attributes[ $name ] = '';
+			}
+		}
+		ksort( $attributes, SORT_STRING );
+
+		return serialize( array( $token->namespace, $token->node_name, $attributes ) );
 	}
 
 	/**
@@ -149,11 +172,26 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @return bool Whether the node was found and removed from the stack of active formatting elements.
 	 */
 	public function remove_node( WP_HTML_Token $token ) {
+		if ( $token === $this->current_node() ) {
+			array_pop( $this->stack );
+			if ( count( $this->stack ) < 3 || 'marker' === $token->node_name ) {
+				$this->equivalent_entries = null;
+			} elseif ( null !== $this->equivalent_entries ) {
+				$key = self::equivalence_key( $token );
+				array_pop( $this->equivalent_entries[ $key ] );
+				if ( empty( $this->equivalent_entries[ $key ] ) ) {
+					unset( $this->equivalent_entries[ $key ] );
+				}
+			}
+			return true;
+		}
+
 		$index = array_search( $token, $this->stack, true );
 		if ( false === $index ) {
 			return false;
 		}
 
+		$this->equivalent_entries = null;
 		array_splice( $this->stack, $index, 1 );
 		return true;
 	}
@@ -173,7 +211,8 @@ class WP_HTML_Active_Formatting_Elements {
 			return false;
 		}
 
-		$this->stack[ $index ] = $replacement;
+		$this->equivalent_entries = null;
+		$this->stack[ $index ]    = $replacement;
 		return true;
 	}
 
@@ -192,6 +231,7 @@ class WP_HTML_Active_Formatting_Elements {
 			return false;
 		}
 
+		$this->equivalent_entries = null;
 		array_splice( $this->stack, $index + 1, 0, array( $replacement ) );
 		return true;
 	}
@@ -266,6 +306,7 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @since 6.7.0
 	 */
 	public function clear_up_to_last_marker(): void {
+		$this->equivalent_entries = null;
 		foreach ( $this->walk_up() as $item ) {
 			array_pop( $this->stack );
 			if ( 'marker' === $item->node_name ) {

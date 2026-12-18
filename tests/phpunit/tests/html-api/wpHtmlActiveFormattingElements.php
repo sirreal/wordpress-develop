@@ -111,4 +111,26 @@ class Tests_HtmlApi_WpHtmlActiveFormattingElements extends WP_UnitTestCase {
 		$this->assertFalse( $list->insert_after( $b, $d ) );
 		$this->assertSame( array( $d, $c ), iterator_to_array( $list->walk_down() ) );
 	}
+
+	/**
+	 * Replacement and insertion change which of three equivalent entries is first.
+	 */
+	public function test_limit_after_replacing_and_inserting_entries() {
+		$list = new WP_HTML_Active_Formatting_Elements();
+		$one  = new WP_HTML_Token( '1', 'B', false );
+		$two  = clone $one;
+		$list->push( $one );
+		$list->push( $two );
+		$list->push( new WP_HTML_Token( '2', 'I', false ) );
+		$list->push( new WP_HTML_Token( '3', 'EM', false ) );
+
+		$copy = clone $one;
+		$list->replace_node( $one, $copy );
+		$list->push( new WP_HTML_Token( '4', 'U', false ) );
+		$list->insert_after( $copy, clone $two );
+		$list->push( clone $one );
+		$this->assertFalse( $list->contains_node( $copy ) );
+		$this->assertTrue( $list->contains_node( $two ) );
+		$this->assertSame( 6, $list->count() );
+	}
 }
