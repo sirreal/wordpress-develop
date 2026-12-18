@@ -152,7 +152,7 @@ class WP_HTML_Active_Formatting_Elements {
 	 * @return string Key for the three-entry limit.
 	 */
 	private static function equivalence_key( WP_HTML_Token $token ): string {
-		$attributes = $token->attributes;
+		$attributes = $token->get_attributes();
 		foreach ( $attributes as $name => $value ) {
 			if ( true === $value ) {
 				$attributes[ $name ] = '';
@@ -203,11 +203,12 @@ class WP_HTML_Active_Formatting_Elements {
 	 *
 	 * @param WP_HTML_Token $old         Entry to replace.
 	 * @param WP_HTML_Token $replacement Reconstructed element.
+	 * @param int|null      $position    Optional. Known zero-based position in the list.
 	 * @return bool Whether the list contained the entry.
 	 */
-	public function replace_node( WP_HTML_Token $old, WP_HTML_Token $replacement ): bool {
-		$index = array_search( $old, $this->stack, true );
-		if ( false === $index ) {
+	public function replace_node( WP_HTML_Token $old, WP_HTML_Token $replacement, ?int $position = null ): bool {
+		$index = $position ?? array_search( $old, $this->stack, true );
+		if ( false === $index || ( $this->stack[ $index ] ?? null ) !== $old ) {
 			return false;
 		}
 

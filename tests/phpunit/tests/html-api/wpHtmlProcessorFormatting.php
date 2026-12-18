@@ -109,6 +109,9 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$processor = WP_HTML_Processor::create_fragment( '<p><b class="x y" data-id="a&amp;b" data-id=2>A<p>B' );
 
 		$this->assertTrue( $processor->next_tag( 'B' ) );
+		$this->assertTrue( $processor->set_attribute( 'class', 'edited' ) );
+		$this->assertTrue( $processor->remove_attribute( 'data-id' ) );
+		$this->assertSame( '<p><b class="edited"  >A<p>B', $processor->get_updated_html() );
 		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'y' ) ) );
 		$this->assertSame( array( 'x', 'y' ), iterator_to_array( $processor->class_list() ) );
 		$this->assertSame( array( 'data-id' ), $processor->get_attribute_names_with_prefix( 'data-' ) );

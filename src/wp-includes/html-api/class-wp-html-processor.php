@@ -6007,14 +6007,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
-	 * Records the parsed attributes before callers can edit the source tag.
+	 * Saves the formatting start tag before callers can edit its attributes.
 	 *
 	 * @since 7.3.0
 	 */
 	private function insert_formatting_element(): void {
 		$token = $this->state->current_token;
-		foreach ( $this->get_attribute_names_with_prefix( '' ) as $name ) {
-			$token->attributes[ $name ] = $this->get_attribute( $name );
+		$span  = $this->bookmarks[ $token->bookmark_name ];
+		if ( $span->length > strlen( $token->node_name ) + 2 ) {
+			$token->start_tag = substr( $this->html, $span->start, $span->length );
 		}
 
 		$this->insert_html_element( $token );
@@ -6031,7 +6032,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	private static function copy_formatting_element( WP_HTML_Token $element ): WP_HTML_Token {
 		$copy             = new WP_HTML_Token( null, $element->node_name, false );
-		$copy->attributes = $element->attributes;
+		$copy->attributes = $element->get_attributes();
 		return $copy;
 	}
 
@@ -6057,11 +6058,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$pending[] = $entry;
 		}
 
+		$index = $list->count() - count( $pending );
 		while ( $pending ) {
 			$entry = array_pop( $pending );
 			$copy  = self::copy_formatting_element( $entry );
 			$this->insert_html_element( $copy );
-			$list->replace_node( $entry, $copy );
+			$list->replace_node( $entry, $copy, $index++ );
 		}
 	}
 
