@@ -30,6 +30,35 @@
  */
 class WP_HTML_Open_Elements {
 	/**
+	 * Elements that end the search for a node in ordinary scope.
+	 *
+	 * @since 7.3.0
+	 */
+	private const SCOPE_BOUNDARIES = array(
+		'APPLET',
+		'CAPTION',
+		'HTML',
+		'TABLE',
+		'TD',
+		'TH',
+		'MARQUEE',
+		'OBJECT',
+		'SELECT',
+		'TEMPLATE',
+
+		'math MI',
+		'math MO',
+		'math MN',
+		'math MS',
+		'math MTEXT',
+		'math ANNOTATION-XML',
+
+		'svg FOREIGNOBJECT',
+		'svg DESC',
+		'svg TITLE',
+	);
+
+	/**
 	 * Holds the stack of open element references.
 	 *
 	 * @since 6.4.0
@@ -242,12 +271,25 @@ class WP_HTML_Open_Elements {
 	 * @return bool Whether the element was found in a specific scope.
 	 */
 	public function has_element_in_specific_scope( string $tag_name, $termination_list ): bool {
+		return $this->matches_in_scope( $tag_name, $termination_list );
+	}
+
+	/**
+	 * Searches from the current node to the first scope boundary.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string|WP_HTML_Token $tag_name         Name or specific element to find.
+	 * @param string[]             $termination_list Elements that terminate the search.
+	 * @return bool Whether the element is in the specified scope.
+	 */
+	private function matches_in_scope( $tag_name, $termination_list ): bool {
 		foreach ( $this->walk_up() as $node ) {
 			$namespaced_name = 'html' === $node->namespace
 				? $node->node_name
 				: "{$node->namespace} {$node->node_name}";
 
-			if ( $namespaced_name === $tag_name ) {
+			if ( $node === $tag_name || $namespaced_name === $tag_name ) {
 				return true;
 			}
 
@@ -302,32 +344,19 @@ class WP_HTML_Open_Elements {
 	 * @return bool Whether given element is in scope.
 	 */
 	public function has_element_in_scope( string $tag_name ): bool {
-		return $this->has_element_in_specific_scope(
-			$tag_name,
-			array(
-				'APPLET',
-				'CAPTION',
-				'HTML',
-				'TABLE',
-				'TD',
-				'TH',
-				'MARQUEE',
-				'OBJECT',
-				'SELECT',
-				'TEMPLATE',
+		return $this->has_element_in_specific_scope( $tag_name, self::SCOPE_BOUNDARIES );
+	}
 
-				'math MI',
-				'math MO',
-				'math MN',
-				'math MS',
-				'math MTEXT',
-				'math ANNOTATION-XML',
-
-				'svg FOREIGNOBJECT',
-				'svg DESC',
-				'svg TITLE',
-			)
-		);
+	/**
+	 * Checks for a specific element, even when another has the same tag name.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $node Element to find.
+	 * @return bool Whether this element is in scope.
+	 */
+	public function has_node_in_scope( WP_HTML_Token $node ): bool {
+		return $this->matches_in_scope( $node, self::SCOPE_BOUNDARIES );
 	}
 
 	/**
@@ -575,7 +604,7 @@ class WP_HTML_Open_Elements {
 	 */
 	public function remove_node( WP_HTML_Token $token ): bool {
 		foreach ( $this->walk_up() as $position_from_end => $item ) {
-			if ( $token->bookmark_name !== $item->bookmark_name ) {
+			if ( $token !== $item ) {
 				continue;
 			}
 

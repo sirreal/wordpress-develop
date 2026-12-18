@@ -464,7 +464,9 @@ class WP_Block {
 				$depth    = $this->get_current_depth();
 				$tag_name = $this->get_tag();
 
-				$this->set_bookmark( '_wp_block_bindings' );
+				if ( $this->is_virtual_or_adopted() || ! $this->set_bookmark( '_wp_block_bindings' ) ) {
+					return false;
+				}
 				// The bookmark names are prefixed with `_` so the key below has an extra `_`.
 				$tag_opener = $this->bookmarks['__wp_block_bindings'];
 				$start      = $tag_opener->start + $tag_opener->length;
@@ -477,7 +479,9 @@ class WP_Block {
 					return false;
 				}
 
-				$this->set_bookmark( '_wp_block_bindings' );
+				if ( $this->is_virtual_or_adopted() || ! $this->set_bookmark( '_wp_block_bindings' ) ) {
+					return false;
+				}
 				$tag_closer = $this->bookmarks['__wp_block_bindings'];
 				$end        = $tag_closer->start;
 

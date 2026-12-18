@@ -105,10 +105,9 @@
  *
  * ### Supported markup
  *
- * Some kinds of non-normative HTML involve reconstruction of formatting elements and
- * re-parenting of mis-nested elements. For example, a DIV tag found inside a TABLE
- * may in fact belong _before_ the table in the DOM. If the HTML Processor encounters
- * such a case it will stop processing.
+ * The processor reconstructs formatting elements and reparents misnested blocks.
+ * It stops on markup that requires foster parenting, such as a DIV inside a TABLE
+ * that belongs before the table in the DOM.
  *
  * The following list illustrates some common examples of unexpected HTML inputs that
  * the HTML Processor properly parses and represents:
@@ -129,11 +128,6 @@
  * are any additional attributes on them that aren't found on the previous elements,
  * the existing HTML and BODY elements adopt those missing attribute values. This
  * parser does not add those additional attributes.
- *
- * In certain situations, elements are moved to a different part of the document in
- * a process called "adoption" and "fostering." Because the nodes move to a location
- * in the document that the parser had already processed, this parser does not support
- * these situations and will bail.
  *
  * The parser does not implement the "maybe clone an option into selectedcontent" algorithm.
  * SELECTEDCONTENT elements may not reflect the actual selected content.
@@ -238,6 +232,38 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @var WP_HTML_Stack_Event[]
 	 */
 	private $element_queue = array();
+
+	/**
+	 * Virtual events before and after each reparented block, by internal bookmark.
+	 *
+	 * @since 7.3.0
+	 * @var array
+	 */
+	private $adoptions = array();
+
+	/**
+	 * Out-of-scope anchors that close after their open child, by child object ID.
+	 *
+	 * @since 7.3.0
+	 * @var array<int, WP_HTML_Stack_Event>
+	 */
+	private $deferred_anchors = array();
+
+	/**
+	 * Last internal bookmark checked for reparenting.
+	 *
+	 * @since 7.3.0
+	 * @var int
+	 */
+	private $scanned_through = 0;
+
+	/**
+	 * Whether this processor is looking ahead for reparented blocks.
+	 *
+	 * @since 7.3.0
+	 * @var bool
+	 */
+	private $is_looking_ahead = false;
 
 	/**
 	 * Stores the current breadcrumbs.
@@ -411,24 +437,35 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		}
 
 		$this->state = new WP_HTML_Processor_State();
+		$this->set_stack_handlers();
+	}
 
+	/**
+	 * Binds stack callbacks and bookmark releases to this parser.
+	 *
+	 * @since 7.3.0
+	 */
+	private function set_stack_handlers(): void {
 		$this->state->stack_of_open_elements->set_push_handler(
 			function ( WP_HTML_Token $token ): void {
-				$is_virtual            = ! isset( $this->state->current_token ) || $this->is_tag_closer();
-				$same_node             = isset( $this->state->current_token ) && $token->node_name === $this->state->current_token->node_name;
-				$provenance            = ( ! $same_node || $is_virtual ) ? 'virtual' : 'real';
-				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::PUSH, $provenance );
-
 				$this->change_parsing_namespace( $token->integration_node_type ? 'html' : $token->namespace );
+				if ( ! $this->is_looking_ahead ) {
+					$is_source             = $token === $this->state->current_token && ! $this->is_tag_closer();
+					$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::PUSH, $is_source ? 'real' : 'virtual' );
+				}
 			}
 		);
 
 		$this->state->stack_of_open_elements->set_pop_handler(
 			function ( WP_HTML_Token $token ): void {
-				$is_virtual            = ! isset( $this->state->current_token ) || ! $this->is_tag_closer();
-				$same_node             = isset( $this->state->current_token ) && $token->node_name === $this->state->current_token->node_name;
-				$provenance            = ( ! $same_node || $is_virtual ) ? 'virtual' : 'real';
-				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $provenance );
+				if ( ! $this->is_looking_ahead ) {
+					$is_source             = isset( $this->state->current_token ) && $this->is_tag_closer() && $token->node_name === $this->state->current_token->node_name;
+					$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $is_source ? 'real' : 'virtual' );
+				}
+
+				if ( $this->deferred_anchors ) {
+					$this->close_deferred_anchor( $token, $this->element_queue );
+				}
 
 				$adjusted_current_node = $this->get_adjusted_current_node();
 
@@ -822,23 +859,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			return false;
 		}
 
-		/*
-		 * Prime the events if there are none.
-		 *
-		 * @todo In some cases, probably related to the adoption agency
-		 *       algorithm, this call to step() doesn't create any new
-		 *       events. Calling it again creates them. Figure out why
-		 *       this is and if it's inherent or if it's a bug. Looping
-		 *       until there are events or until there are no more
-		 *       tokens works in the meantime and isn't obviously wrong.
-		 */
-		if ( empty( $this->element_queue ) ) {
-			if ( $this->step() ) {
-				return $this->next_visitable_token();
+		// An ignored token or a stack rearrangement can leave the event queue empty.
+		while ( empty( $this->element_queue ) ) {
+			if ( ! $this->step() ) {
+				if ( isset( $this->last_error ) ) {
+					return false;
+				}
+				break;
 			}
 
-			if ( isset( $this->last_error ) ) {
-				return false;
+			if ( $this->state->active_formatting_elements->count() > 0 || $this->adoptions ) {
+				$this->prepare_adoption_events();
 			}
 		}
 
@@ -915,6 +946,21 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			isset( $this->current_element->provenance ) &&
 			'virtual' === $this->current_element->provenance
 		);
+	}
+
+	/**
+	 * Indicates whether a tag is virtual or the adoption agency algorithm moved it.
+	 *
+	 * The source range of an adopted element can include end tags for
+	 * formatting elements that started outside it.
+	 *
+	 * @since 7.3.0
+	 * @internal
+	 *
+	 * @return bool Whether the tag is virtual or belongs to an adopted element.
+	 */
+	protected function is_virtual_or_adopted(): bool {
+		return $this->is_virtual() || ! empty( $this->current_element->is_adopted );
 	}
 
 	/**
@@ -2955,14 +3001,21 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 						case 'A':
 							$this->run_adoption_agency_algorithm();
 							$this->state->active_formatting_elements->remove_node( $item );
-							$this->state->stack_of_open_elements->remove_node( $item );
+
+							// Removing an out-of-scope A from the stack leaves its descendants inside it.
+							$open  = $this->state->stack_of_open_elements;
+							$index = array_search( $item, $open->stack, true );
+							if ( false !== $index ) {
+								$child = $open->stack[ $index + 1 ];
+								$this->deferred_anchors[ spl_object_id( $child ) ] = new WP_HTML_Stack_Event( new WP_HTML_Token( null, 'A', false ), WP_HTML_Stack_Event::POP, 'virtual' );
+								array_splice( $open->stack, $index, 1 );
+							}
 							break 2;
 					}
 				}
 
 				$this->reconstruct_active_formatting_elements();
-				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->insert_formatting_element();
 				return true;
 
 			/*
@@ -2982,8 +3035,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			case '+TT':
 			case '+U':
 				$this->reconstruct_active_formatting_elements();
-				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->insert_formatting_element();
 				return true;
 
 			/*
@@ -2998,8 +3050,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 					$this->reconstruct_active_formatting_elements();
 				}
 
-				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->insert_formatting_element();
 				return true;
 
 			/*
@@ -3453,8 +3504,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 
 			if ( self::is_special( $node ) ) {
-				// This is a parse error, ignore the token.
-				return $this->step();
+				// Parse error. Ignore the token.
+				return true;
 			}
 		}
 
@@ -5341,6 +5392,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	/**
 	 * Returns the value of a requested attribute from a matched tag opener if that attribute exists.
 	 *
+	 * Reconstructed formatting elements report the attributes parsed from the
+	 * original start tag. Editing that tag does not change copies in the current
+	 * traversal. Parse the result of get_updated_html() to see the edits on copies.
+	 *
 	 * Example:
 	 *
 	 *     $p = WP_HTML_Processor::create_fragment( '<div enabled class="test" data-test-id="14">Test</div>' );
@@ -5358,7 +5413,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return string|true|null Value of attribute or `null` if not available. Boolean attributes return `true`.
 	 */
 	public function get_attribute( $name ) {
-		return $this->is_virtual() ? null : parent::get_attribute( $name );
+		if ( ! $this->is_virtual() ) {
+			return parent::get_attribute( $name );
+		}
+
+		return $this->is_tag_closer() ? null : ( $this->current_element->token->attributes[ strtolower( $name ) ] ?? null );
 	}
 
 	/**
@@ -5436,7 +5495,23 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return array|null List of attribute names, or `null` when no tag opener is matched.
 	 */
 	public function get_attribute_names_with_prefix( $prefix ): ?array {
-		return $this->is_virtual() ? null : parent::get_attribute_names_with_prefix( $prefix );
+		if ( ! $this->is_virtual() ) {
+			return parent::get_attribute_names_with_prefix( $prefix );
+		}
+
+		if ( $this->is_tag_closer() || null !== $this->current_element->token->bookmark_name ) {
+			return null;
+		}
+
+		$names  = array();
+		$prefix = strtolower( $prefix );
+		foreach ( $this->current_element->token->attributes as $name => $value ) {
+			if ( str_starts_with( (string) $name, $prefix ) ) {
+				$names[] = (string) $name;
+			}
+		}
+
+		return $names;
 	}
 
 	/**
@@ -5468,15 +5543,13 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 *
 	 * @since 6.6.0 Subclassed for the HTML Processor.
 	 *
-	 * @todo When reconstructing active formatting elements with attributes, find a way
-	 *       to indicate if the virtually-reconstructed formatting elements contain the
-	 *       wanted class name.
-	 *
 	 * @param string $wanted_class Look for this CSS class name, ASCII case-insensitive.
 	 * @return bool|null Whether the matched tag contains the given class name, or null if not matched.
 	 */
 	public function has_class( $wanted_class ): ?bool {
-		return $this->is_virtual() ? null : parent::has_class( $wanted_class );
+		return $this->is_virtual() && ( $this->is_tag_closer() || null !== $this->current_element->token->bookmark_name )
+			? null
+			: parent::has_class( $wanted_class );
 	}
 
 	/**
@@ -5496,7 +5569,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 6.6.0 Subclassed for the HTML Processor.
 	 */
 	public function class_list() {
-		return $this->is_virtual() ? null : parent::class_list();
+		return $this->is_virtual() && ( $this->is_tag_closer() || null !== $this->current_element->token->bookmark_name )
+			? null
+			: parent::class_list();
 	}
 
 	/**
@@ -5521,6 +5596,18 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	public function get_modifiable_text(): string {
 		return $this->is_virtual() ? '' : parent::get_modifiable_text();
+	}
+
+	/**
+	 * Virtual tokens have no modifiable text in the input.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string $plaintext_content Replacement text.
+	 * @return bool Whether the text was updated.
+	 */
+	public function set_modifiable_text( string $plaintext_content ): bool {
+		return ! $this->is_virtual() && parent::set_modifiable_text( $plaintext_content );
 	}
 
 	/**
@@ -5643,6 +5730,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$this->state->current_token                     = null;
 			$this->current_element                          = null;
 			$this->element_queue                            = array();
+			$this->adoptions                                = array();
+			$this->deferred_anchors                         = array();
+			$this->scanned_through                          = 0;
 
 			/*
 			 * The absence of a context node indicates a full parse.
@@ -5936,50 +6026,64 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
-	 * Reconstructs the active formatting elements.
+	 * Saves the formatting start tag before callers can edit its attributes.
 	 *
-	 * > This has the effect of reopening all the formatting elements that were opened
-	 * > in the current body, cell, or caption (whichever is youngest) that haven't
-	 * > been explicitly closed.
+	 * @since 7.3.0
+	 */
+	private function insert_formatting_element(): void {
+		$token = $this->state->current_token;
+		$span  = $this->bookmarks[ $token->bookmark_name ];
+		if ( $span->length > strlen( $token->node_name ) + 2 ) {
+			$token->start_tag = substr( $this->html, $span->start, $span->length );
+		}
+
+		$this->insert_html_element( $token );
+		$this->state->active_formatting_elements->push( $token );
+	}
+
+	/**
+	 * Copies the formatting element without assigning it a source position.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $element Formatting element to copy.
+	 * @return WP_HTML_Token New element.
+	 */
+	private static function copy_formatting_element( WP_HTML_Token $element ): WP_HTML_Token {
+		$copy             = new WP_HTML_Token( null, $element->node_name, false );
+		$copy->attributes = $element->get_attributes();
+		return $copy;
+	}
+
+	/**
+	 * Reopens the entries after the last marker or open formatting element.
 	 *
 	 * @since 6.4.0
 	 * @ignore
 	 *
-	 * @throws WP_HTML_Unsupported_Exception When encountering unsupported HTML input.
-	 *
 	 * @link https://html.spec.whatwg.org/#reconstruct-the-active-formatting-elements
-	 *
-	 * @return bool Whether any formatting elements needed to be reconstructed.
 	 */
-	private function reconstruct_active_formatting_elements(): bool {
-		/*
-		 * > If there are no entries in the list of active formatting elements, then there is nothing
-		 * > to reconstruct; stop this algorithm.
-		 */
-		if ( 0 === $this->state->active_formatting_elements->count() ) {
-			return false;
+	private function reconstruct_active_formatting_elements(): void {
+		$list = $this->state->active_formatting_elements;
+		if ( 0 === $list->count() ) {
+			return;
 		}
 
-		$last_entry = $this->state->active_formatting_elements->current_node();
-		if (
-
-			/*
-			 * > If the last (most recently added) entry in the list of active formatting elements is a marker;
-			 * > stop this algorithm.
-			 */
-			'marker' === $last_entry->node_name ||
-
-			/*
-			 * > If the last (most recently added) entry in the list of active formatting elements is an
-			 * > element that is in the stack of open elements, then there is nothing to reconstruct;
-			 * > stop this algorithm.
-			 */
-			$this->state->stack_of_open_elements->contains_node( $last_entry )
-		) {
-			return false;
+		$pending = array();
+		foreach ( $list->walk_up() as $entry ) {
+			if ( 'marker' === $entry->node_name || $this->state->stack_of_open_elements->contains_node( $entry ) ) {
+				break;
+			}
+			$pending[] = $entry;
 		}
 
-		$this->bail( 'Cannot reconstruct active formatting elements when advancing and rewinding is required.' );
+		$index = $list->count() - count( $pending );
+		while ( $pending ) {
+			$entry = array_pop( $pending );
+			$copy  = self::copy_formatting_element( $entry );
+			$this->insert_html_element( $copy );
+			$list->replace_node( $entry, $copy, $index++ );
+		}
 	}
 
 	/**
@@ -6142,107 +6246,228 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 6.4.0
 	 * @ignore
 	 *
-	 * @throws WP_HTML_Unsupported_Exception When encountering unsupported HTML input.
-	 *
 	 * @link https://html.spec.whatwg.org/#adoption-agency-algorithm
 	 */
 	private function run_adoption_agency_algorithm(): void {
-		$budget       = 1000;
-		$subject      = $this->get_tag();
-		$current_node = $this->state->stack_of_open_elements->current_node();
+		$subject = $this->get_tag();
+		$open    = $this->state->stack_of_open_elements;
+		$list    = $this->state->active_formatting_elements;
+		$current = $open->current_node();
 
-		if (
-			// > If the current node is an HTML element whose tag name is subject
-			$current_node && $subject === $current_node->node_name &&
-			// > the current node is not in the list of active formatting elements
-			! $this->state->active_formatting_elements->contains_node( $current_node )
-		) {
-			$this->state->stack_of_open_elements->pop();
-			return;
+		if ( $current && 'html' === $current->namespace && $subject === $current->node_name ) {
+			if ( $current === $list->current_node() ) {
+				$open->pop();
+				$list->remove_node( $current );
+				return;
+			}
+			if ( ! $list->contains_node( $current ) ) {
+				$open->pop();
+				return;
+			}
 		}
 
-		$outer_loop_counter = 0;
-		while ( $budget-- > 0 ) {
-			if ( $outer_loop_counter++ >= 8 ) {
-				return;
-			}
-
-			/*
-			 * > Let formatting element be the last element in the list of active formatting elements that:
-			 * >   - is between the end of the list and the last marker in the list,
-			 * >     if any, or the start of the list otherwise,
-			 * >   - and has the tag name subject.
-			 */
-			$formatting_element = null;
-			foreach ( $this->state->active_formatting_elements->walk_up() as $item ) {
-				if ( 'marker' === $item->node_name ) {
+		for ( $pass = 0; $pass < 8; ++$pass ) {
+			$format = null;
+			foreach ( $list->walk_up() as $entry ) {
+				if ( 'marker' === $entry->node_name ) {
 					break;
 				}
-
-				if ( $subject === $item->node_name ) {
-					$formatting_element = $item;
+				if ( $subject === $entry->node_name ) {
+					$format = $entry;
 					break;
 				}
 			}
 
-			// > If there is no such element, then return and instead act as described in the "any other end tag" entry above.
-			if ( null === $formatting_element ) {
-				$this->bail( 'Cannot run adoption agency when "any other end tag" is required.' );
-			}
-
-			// > If formatting element is not in the stack of open elements, then this is a parse error; remove the element from the list, and return.
-			if ( ! $this->state->stack_of_open_elements->contains_node( $formatting_element ) ) {
-				$this->state->active_formatting_elements->remove_node( $formatting_element );
+			if ( null === $format ) {
+				$this->in_body_any_other_end_tag();
 				return;
 			}
 
-			// > If formatting element is in the stack of open elements, but the element is not in scope, then this is a parse error; return.
-			if ( ! $this->state->stack_of_open_elements->has_element_in_scope( $formatting_element->node_name ) ) {
+			$start = array_search( $format, $open->stack, true );
+			if ( false === $start ) {
+				$list->remove_node( $format );
+				return;
+			}
+			if ( ! $open->has_node_in_scope( $format ) ) {
 				return;
 			}
 
-			/*
-			 * > Let furthest block be the topmost node in the stack of open elements that is lower in the stack
-			 * > than formatting element, and is an element in the special category. There might not be one.
-			 */
-			$is_above_formatting_element = true;
-			$furthest_block              = null;
-			foreach ( $this->state->stack_of_open_elements->walk_down() as $item ) {
-				if ( $is_above_formatting_element && $formatting_element->bookmark_name !== $item->bookmark_name ) {
+			// The furthest block is the first special element below the formatting element.
+			$end = $start + 1;
+			while ( isset( $open->stack[ $end ] ) && ! self::is_special( $open->stack[ $end ] ) ) {
+				++$end;
+			}
+
+			if ( ! isset( $open->stack[ $end ] ) ) {
+				while ( $open->count() > $start ) {
+					$open->pop();
+				}
+				$list->remove_node( $format );
+				return;
+			}
+
+			$block    = $open->stack[ $end ];
+			$bookmark = null;
+			$parents  = array();
+			for ( $i = $end - 1; $i > $start; --$i ) {
+				$node = $open->stack[ $i ];
+				if ( $end - $i > 3 ) {
+					$list->remove_node( $node );
+					continue;
+				}
+				if ( ! $list->contains_node( $node ) ) {
 					continue;
 				}
 
-				if ( $is_above_formatting_element ) {
-					$is_above_formatting_element = false;
-					continue;
+				$copy = self::copy_formatting_element( $node );
+				$list->replace_node( $node, $copy );
+				if ( null === $bookmark ) {
+					$bookmark = $copy;
 				}
+				array_unshift( $parents, $copy );
+			}
 
-				if ( self::is_special( $item ) ) {
-					$furthest_block = $item;
-					break;
-				}
+			$child = self::copy_formatting_element( $format );
+			if ( null === $bookmark ) {
+				$list->replace_node( $format, $child );
+			} else {
+				$list->remove_node( $format );
+				$list->insert_after( $bookmark, $child );
 			}
 
 			/*
-			 * > If there is no furthest block, then the UA must first pop all the nodes from the bottom of the
-			 * > stack of open elements, from the current node up to and including formatting element, then
-			 * > remove formatting element from the list of active formatting elements, and finally return.
+			 * The stack prefix ends at the common ancestor. Only non-special elements
+			 * and formatting copies change, so scope flags and the namespace stay valid.
 			 */
-			if ( null === $furthest_block ) {
-				foreach ( $this->state->stack_of_open_elements->walk_up() as $item ) {
-					$this->state->stack_of_open_elements->pop();
+			$removed = array_splice( $open->stack, $start, $end - $start + 1, array_merge( $parents, array( $block, $child ) ) );
+			if ( $this->is_looking_ahead ) {
+				array_pop( $removed );
+				$this->record_adoption( $block, $removed, $parents, $child );
+			} elseif ( $this->deferred_anchors ) {
+				// The scan has scheduled the virtual closers for the block and its ancestors.
+				foreach ( $removed as $node ) {
+					unset( $this->deferred_anchors[ spl_object_id( $node ) ] );
+				}
+			}
+		}
+	}
 
-					if ( $formatting_element->bookmark_name === $item->bookmark_name ) {
-						$this->state->active_formatting_elements->remove_node( $formatting_element );
-						return;
-					}
+	/**
+	 * Closes an anchor after its last child leaves the stack.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token         $child  Child leaving the stack.
+	 * @param WP_HTML_Stack_Event[] $events Events for this position in the tree.
+	 */
+	private function close_deferred_anchor( WP_HTML_Token $child, array &$events ): void {
+		$id = spl_object_id( $child );
+		if ( isset( $this->deferred_anchors[ $id ] ) ) {
+			$events[] = $this->deferred_anchors[ $id ];
+			unset( $this->deferred_anchors[ $id ] );
+		}
+	}
+
+	/**
+	 * Records changes to the traversal at the block's start tag.
+	 *
+	 * For <b><i><p>x</b>, the P moves out of the B and I. A new I contains
+	 * the P, and a new B contains its children. A later move of the same P
+	 * puts the new formatting element around that B.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token   $block   Block to move.
+	 * @param WP_HTML_Token[] $removed Elements to close before the block.
+	 * @param WP_HTML_Token[] $parents Formatting elements to reopen before the block.
+	 * @param WP_HTML_Token   $child   Formatting element to wrap the block's children.
+	 */
+	private function record_adoption( WP_HTML_Token $block, array $removed, array $parents, WP_HTML_Token $child ): void {
+		$key = $block->bookmark_name;
+		if ( ! isset( $this->adoptions[ $key ] ) ) {
+			$this->adoptions[ $key ] = array(
+				'before' => array(),
+				'after'  => array(),
+			);
+		}
+
+		$this->close_deferred_anchor( $block, $this->adoptions[ $key ]['before'] );
+		foreach ( array_reverse( $removed ) as $node ) {
+			$closer                              = new WP_HTML_Token( null, $node->node_name, false );
+			$closer->namespace                   = $node->namespace;
+			$this->adoptions[ $key ]['before'][] = new WP_HTML_Stack_Event( $closer, WP_HTML_Stack_Event::POP, 'virtual' );
+			$this->close_deferred_anchor( $node, $this->adoptions[ $key ]['before'] );
+		}
+		foreach ( $parents as $parent ) {
+			$this->adoptions[ $key ]['before'][] = new WP_HTML_Stack_Event( $parent, WP_HTML_Stack_Event::PUSH, 'virtual' );
+		}
+		array_unshift( $this->adoptions[ $key ]['after'], new WP_HTML_Stack_Event( $child, WP_HTML_Stack_Event::PUSH, 'virtual' ) );
+	}
+
+	/**
+	 * Looks ahead before reporting a block that the adoption agency algorithm can move.
+	 *
+	 * The scan uses a separate parser cursor so callers can still edit source
+	 * tokens. Both cursors assign internal bookmarks in the same order, even
+	 * when an edit shifts the byte offsets of later tags.
+	 *
+	 * @since 7.3.0
+	 */
+	private function prepare_adoption_events(): void {
+		// Insert events in reverse order so earlier positions remain valid.
+		for ( $index = count( $this->element_queue ) - 1; $index >= 0; --$index ) {
+			$event = $this->element_queue[ $index ];
+			$block = $event->token;
+			if ( WP_HTML_Stack_Event::PUSH !== $event->operation || ! $this->expects_closer( $block ) || ! self::is_special( $block ) ) {
+				continue;
+			}
+
+			// Scan each range once, even when many entries are off the stack or out of scope.
+			if ( $this->bookmark_counter > $this->scanned_through ) {
+				$entry = $this->state->active_formatting_elements->current_node();
+				if ( $entry && 'marker' !== $entry->node_name ) {
+					$this->scan_for_adoptions();
 				}
 			}
 
-			$this->bail( 'Cannot extract common ancestor in adoption agency algorithm.' );
+			$key = $block->bookmark_name;
+			if ( isset( $this->adoptions[ $key ] ) ) {
+				$event->is_adopted = true;
+				$events            = $this->adoptions[ $key ];
+				array_splice( $this->element_queue, $index, 1, array_merge( $events['before'], array( $event ), $events['after'] ) );
+				unset( $this->adoptions[ $key ] );
+			}
+		}
+	}
+
+	/**
+	 * Scans until the list of active formatting elements is empty or parsing stops.
+	 *
+	 * @since 7.3.0
+	 */
+	private function scan_for_adoptions(): void {
+		// A subclass may forbid cloning or perform work in its public traversal methods.
+		$scan = new self( $this->html, self::CONSTRUCTOR_UNLOCK_CODE );
+		$this->copy_tokenizer_position( $scan );
+
+		$scan->context_node                      = $this->context_node;
+		$scan->bookmark_counter                  = $this->bookmark_counter;
+		$scan->deferred_anchors                  = $this->deferred_anchors;
+		$scan->state                             = clone $this->state;
+		$scan->state->stack_of_open_elements     = clone $this->state->stack_of_open_elements;
+		$scan->state->active_formatting_elements = clone $this->state->active_formatting_elements;
+		$scan->is_looking_ahead                  = true;
+		$scan->set_stack_handlers();
+
+		while ( $scan->state->active_formatting_elements->count() && $scan->step() ) {
+			$scan->element_queue = array();
 		}
 
-		$this->bail( 'Cannot run adoption agency when looping required.' );
+		$this->adoptions       = $scan->adoptions;
+		$this->scanned_through = $scan->bookmark_counter;
+
+		// Break the reference cycles between the scan and its callbacks.
+		unset( $scan->state, $scan->element_queue, $scan->release_internal_bookmark_on_destruct );
 	}
 
 	/**

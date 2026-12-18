@@ -185,18 +185,23 @@ class Tests_HtmlApi_WpHtmlProcessor extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Ensures that support is added for reconstructing active formatting elements
-	 * before the HTML Processor handles situations with unclosed formats requiring it.
+	 * Each paragraph reopens the active EM elements before adding its own.
 	 *
 	 * @ticket 58517
 	 *
 	 * @covers WP_HTML_Processor::reconstruct_active_formatting_elements
 	 */
-	public function test_fails_to_reconstruct_formatting_elements() {
+	public function test_reconstructs_formatting_elements() {
 		$processor = WP_HTML_Processor::create_fragment( '<p><em>One<p><em>Two<p><em>Three<p><em>Four' );
 
-		$this->assertTrue( $processor->next_tag( 'EM' ), 'Could not find first EM.' );
-		$this->assertFalse( $processor->next_tag( 'EM' ), 'Should have aborted before finding second EM as it required reconstructing the first EM.' );
+		foreach ( array( 1, 2, 3, 4 ) as $count ) {
+			for ( $depth = 1; $depth <= $count; ++$depth ) {
+				$this->assertTrue( $processor->next_tag( 'EM' ) );
+				$this->assertSame( array_merge( array( 'HTML', 'BODY', 'P' ), array_fill( 0, $depth, 'EM' ) ), $processor->get_breadcrumbs() );
+			}
+		}
+		$this->assertFalse( $processor->next_tag( 'EM' ) );
+		$this->assertNull( $processor->get_last_error() );
 	}
 
 	/**
