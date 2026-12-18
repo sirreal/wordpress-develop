@@ -330,7 +330,13 @@ Each seed checks, in order, stopping at the first failing class:
    termination under the token ceiling; non-null token type/name/tag;
    attribute getters and `class_list()` iteration do not throw;
    `get_updated_html()` with no queued edits returns the input unchanged; a
-   simple `set_attribute()` mutation is visible to a re-scan; and
+   simple `set_attribute()` mutation is visible to a re-scan;
+   **modifiable text**: a seed-chosen `set_modifiable_text()` call on a text
+   node, HTML comment, processing instruction or special element (including
+   its closing tag) that returns true must change only that token's text
+   (`modifiable-text-token-count-changed`,
+   `modifiable-text-other-token-changed`, `modifiable-text-target-changed`,
+   `modifiable-text-not-read-back`); and
    **seek consistency** — a bookmark set at a seed-chosen token, after
    scanning to the end and seeking back, must reproduce the identical token
    stream (`seek-token-stream-mismatch`).
@@ -365,6 +371,10 @@ Each seed checks, in order, stopping at the first failing class:
   it as a start tag, so a verifier scanning with `next_token()` checked the
   wrong tag and reported `mutation-attribute-missing` for every input that
   begins with `</br>`. `tests/mutation-verifier-smoke.php` covers it.
+- The modifiable-text check skips SCRIPT and STYLE when comparing the
+  re-read text, because `set_modifiable_text()` escapes their contents. Its
+  replacements never start with a newline, which PRE, LISTING and TEXTAREA
+  drop on re-read. `tests/modifiable-text-mutation-smoke.php` covers it.
 
 ## Generator Profiles
 

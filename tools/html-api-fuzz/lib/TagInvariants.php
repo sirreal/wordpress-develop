@@ -83,6 +83,13 @@ class TagInvariants {
 			if ( ! $seek['ok'] ) {
 				$failures[] = $seek['failure'];
 			}
+
+			if ( $tokens <= $max_tokens ) {
+				$modifiable_text = self::check_modifiable_text_mutation( $html, $max_tokens );
+				if ( ! $modifiable_text['ok'] ) {
+					$failures[] = $modifiable_text['failure'];
+				}
+			}
 		} catch ( \Throwable $e ) {
 			$failures[] = array(
 				'name'      => 'tag-processor-throwable',
@@ -380,6 +387,187 @@ class TagInvariants {
 		}
 
 		return sha1( implode( "\x1f", $parts ) );
+	}
+
+	/**
+	 * Tags whose text set_modifiable_text() can replace.
+	 */
+	const MODIFIABLE_TEXT_TAGS = array( 'IFRAME', 'NOEMBED', 'NOFRAMES', 'SCRIPT', 'STYLE', 'TEXTAREA', 'TITLE', 'XMP' );
+
+	/**
+	 * Replacement texts for set_modifiable_text(). Each one contains syntax
+	 * that could end or restructure some token if written unescaped. None
+	 * starts with a newline, which PRE, LISTING and TEXTAREA would drop on
+	 * re-read, and none is empty, which would remove a text node.
+	 */
+	const MODIFIABLE_TEXT_PAYLOADS = array(
+		'x',
+		'a</b>c',
+		'&amp;<',
+		'--><b>',
+		'a-',
+		'--!',
+		'<!--',
+		']]>',
+		'?',
+		"a\nb",
+		'"\'',
+		'<!-- <script>',
+		'</script><b>',
+		'</style><b>',
+		'</textarea><b>',
+		'</title><b>',
+		'</xmp><b>',
+		'</iframe><b>',
+		'</noembed><b>',
+		'</noframes><b>',
+		'<script>',
+		'-',
+		'>',
+	);
+
+	/**
+	 * Verifies that a set_modifiable_text() call which reports success
+	 * changes only the text of the token it was called on.
+	 *
+	 * A seed-chosen token among those that can hold modifiable text receives
+	 * a seed-chosen replacement. When the call returns true, a re-scan of
+	 * get_updated_html() must produce the same number of tokens, the same
+	 * fingerprint for every other token, the same type and name for the
+	 * target, and, except for SCRIPT and STYLE, whose replacement may be
+	 * escaped, the replacement as the target's modifiable text.
+	 */
+	private static function check_modifiable_text_mutation( string $html, int $max_tokens ): array {
+		$scan       = new \WP_HTML_Tag_Processor( $html );
+		$before     = array();
+		$candidates = array();
+		while ( $scan->next_token() ) {
+			if ( count( $before ) >= $max_tokens ) {
+				return array( 'ok' => true );
+			}
+			$index    = count( $before );
+			$before[] = self::token_fingerprint( $scan );
+			switch ( $scan->get_token_type() ) {
+				case '#text':
+				case '#comment':
+				case '#processing-instruction':
+					$candidates[] = $index;
+					break;
+				case '#tag':
+					if ( in_array( $scan->get_tag(), self::MODIFIABLE_TEXT_TAGS, true ) ) {
+						$candidates[] = $index;
+					}
+					break;
+			}
+		}
+
+		if ( empty( $candidates ) ) {
+			return array( 'ok' => true );
+		}
+
+		$target   = $candidates[ crc32( 'modifiable-text-target:' . $html ) % count( $candidates ) ];
+		$payloads = self::MODIFIABLE_TEXT_PAYLOADS;
+
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		for ( $i = 0; $i <= $target; $i++ ) {
+			$processor->next_token();
+		}
+		$type   = $processor->get_token_type();
+		$name   = $processor->get_token_name();
+		$closer = $processor->is_tag_closer();
+		if ( '#tag' === $type ) {
+			$payloads[] = 'a</' . strtolower( (string) $name ) . '>b';
+		}
+		$payload = $payloads[ crc32( 'modifiable-text-payload:' . $html ) % count( $payloads ) ];
+
+		if ( ! $processor->set_modifiable_text( $payload ) ) {
+			return array( 'ok' => true );
+		}
+
+		$updated = $processor->get_updated_html();
+		$details = array(
+			'tokenIndex'  => $target,
+			'tokenType'   => $type,
+			'tokenName'   => $name,
+			'tokenCloser' => $closer,
+			'payload'     => $payload,
+		);
+
+		$rescan = new \WP_HTML_Tag_Processor( $updated );
+		$after  = array();
+		$read   = null;
+		while ( count( $after ) <= count( $before ) && $rescan->next_token() ) {
+			if ( count( $after ) === $target ) {
+				$read = array(
+					'type'   => $rescan->get_token_type(),
+					'name'   => $rescan->get_token_name(),
+					'closer' => $rescan->is_tag_closer(),
+					'text'   => $rescan->get_modifiable_text(),
+				);
+			}
+			$after[] = self::token_fingerprint( $rescan );
+		}
+
+		if ( count( $after ) !== count( $before ) ) {
+			return array(
+				'ok'      => false,
+				'failure' => array_merge(
+					array(
+						'name'        => 'modifiable-text-token-count-changed',
+						'message'     => 'set_modifiable_text() reported success, but the updated HTML has a different number of tokens.',
+						'tokensBefore' => count( $before ),
+						'tokensAfter'  => count( $after ),
+					),
+					$details
+				),
+			);
+		}
+
+		foreach ( $before as $index => $fingerprint ) {
+			if ( $index !== $target && $after[ $index ] !== $fingerprint ) {
+				return array(
+					'ok'      => false,
+					'failure' => array_merge(
+						array(
+							'name'         => 'modifiable-text-other-token-changed',
+							'message'      => 'set_modifiable_text() reported success, but a token other than the target changed.',
+							'changedIndex' => $index,
+						),
+						$details
+					),
+				);
+			}
+		}
+
+		if ( null === $read || $read['type'] !== $type || $read['name'] !== $name || $read['closer'] !== $closer ) {
+			return array(
+				'ok'      => false,
+				'failure' => array_merge(
+					array(
+						'name'    => 'modifiable-text-target-changed',
+						'message' => 'set_modifiable_text() reported success, but the target token changed its type, name or closer flag.',
+						'read'    => $read,
+					),
+					$details
+				),
+			);
+		}
+
+		if ( ! in_array( $name, array( 'SCRIPT', 'STYLE' ), true ) && $read['text'] !== $payload ) {
+			return array(
+				'ok'      => false,
+				'failure' => array_merge(
+					array(
+						'name'     => 'modifiable-text-not-read-back',
+						'message'  => 'set_modifiable_text() reported success, but get_modifiable_text() on the updated HTML returns different text.',
+						'readText' => $read['text'],
+					),
+					$details
+				),
+			);
+		}
+
+		return array( 'ok' => true );
 	}
 
 	private static function check_simple_mutation( string $html, int $max_tokens ): array {
