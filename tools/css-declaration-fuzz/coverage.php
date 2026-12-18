@@ -21,7 +21,10 @@ $options        = parse_cli_options( $argv );
 $seeds          = max( 1, option_int( $options, 'seeds', 2000 ) );
 $list_uncovered = option_bool( $options, 'list-uncovered', false );
 $targets        = array(
+	repo_root() . '/src/wp-includes/css-api/class-wp-css-token.php',
 	repo_root() . '/src/wp-includes/css-api/class-wp-css-token-processor.php',
+	repo_root() . '/src/wp-includes/css-api/class-wp-css-token-serializer.php',
+	repo_root() . '/src/wp-includes/css-api/class-wp-css-builder.php',
 	repo_root() . '/src/wp-includes/html-api/class-wp-html-style-attribute-processor.php',
 );
 
