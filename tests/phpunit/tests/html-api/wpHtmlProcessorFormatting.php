@@ -136,4 +136,26 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 			$paths
 		);
 	}
+
+	/**
+	 * @covers ::next_token
+	 * @covers ::seek
+	 */
+	public function test_lookahead_preserves_the_callers_cursor() {
+		$processor = new class( '<!doctype html><b><div>X</b>Y</div>', WP_HTML_Processor::CONSTRUCTOR_UNLOCK_CODE ) extends WP_HTML_Processor {
+			private function __clone() {}
+		};
+
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertTrue( $processor->set_bookmark( 'block' ) );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV' ), $processor->get_breadcrumbs() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'B', $processor->get_tag() );
+		$this->assertTrue( $processor->seek( 'block' ) );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV' ), $processor->get_breadcrumbs() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( '<b>', $processor->serialize_token() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'X', $processor->get_modifiable_text() );
+	}
 }

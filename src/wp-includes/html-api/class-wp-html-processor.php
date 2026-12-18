@@ -446,24 +446,22 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 7.3.0
 	 */
 	private function set_stack_handlers(): void {
-
 		$this->state->stack_of_open_elements->set_push_handler(
 			function ( WP_HTML_Token $token ): void {
-				$is_virtual            = ! isset( $this->state->current_token ) || $this->is_tag_closer();
-				$same_node             = isset( $this->state->current_token ) && $token === $this->state->current_token;
-				$provenance            = ( ! $same_node || $is_virtual ) ? 'virtual' : 'real';
-				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::PUSH, $provenance );
-
 				$this->change_parsing_namespace( $token->integration_node_type ? 'html' : $token->namespace );
+				if ( ! $this->is_looking_ahead ) {
+					$is_source             = $token === $this->state->current_token && ! $this->is_tag_closer();
+					$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::PUSH, $is_source ? 'real' : 'virtual' );
+				}
 			}
 		);
 
 		$this->state->stack_of_open_elements->set_pop_handler(
 			function ( WP_HTML_Token $token ): void {
-				$is_virtual            = ! isset( $this->state->current_token ) || ! $this->is_tag_closer();
-				$same_node             = isset( $this->state->current_token ) && $token->node_name === $this->state->current_token->node_name;
-				$provenance            = ( ! $same_node || $is_virtual ) ? 'virtual' : 'real';
-				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $provenance );
+				if ( ! $this->is_looking_ahead ) {
+					$is_source             = isset( $this->state->current_token ) && $this->is_tag_closer() && $token->node_name === $this->state->current_token->node_name;
+					$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $is_source ? 'real' : 'virtual' );
+				}
 
 				if ( $this->deferred_anchors ) {
 					$this->close_deferred_anchor( $token, $this->element_queue );
@@ -6392,7 +6390,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private function prepare_adoption_events(): void {
 		foreach ( $this->element_queue as $index => $event ) {
 			$block = $event->token;
-			if ( WP_HTML_Stack_Event::PUSH !== $event->operation || ! self::is_special( $block ) || ! $this->expects_closer( $block ) ) {
+			if ( WP_HTML_Stack_Event::PUSH !== $event->operation || ! $this->expects_closer( $block ) || ! self::is_special( $block ) ) {
 				continue;
 			}
 
@@ -6423,12 +6421,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 7.3.0
 	 */
 	private function scan_for_adoptions(): void {
-		$scan                                    = clone $this;
+		// A subclass may forbid cloning or perform work in its public traversal methods.
+		$scan = new self( $this->html, self::CONSTRUCTOR_UNLOCK_CODE );
+		$this->copy_tokenizer_position( $scan );
+
+		$scan->context_node                      = $this->context_node;
+		$scan->bookmark_counter                  = $this->bookmark_counter;
+		$scan->deferred_anchors                  = $this->deferred_anchors;
 		$scan->state                             = clone $this->state;
 		$scan->state->stack_of_open_elements     = clone $this->state->stack_of_open_elements;
 		$scan->state->active_formatting_elements = clone $this->state->active_formatting_elements;
 		$scan->is_looking_ahead                  = true;
-		$scan->element_queue                     = array();
 		$scan->set_stack_handlers();
 
 		while ( $scan->state->active_formatting_elements->count() && $scan->step() ) {

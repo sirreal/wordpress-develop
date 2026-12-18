@@ -888,6 +888,21 @@ class WP_HTML_Tag_Processor {
 	}
 
 	/**
+	 * Positions a fresh tokenizer at the next token in the same input.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @param WP_HTML_Tag_Processor $target Tokenizer for the lookahead scan.
+	 */
+	protected function copy_tokenizer_position( WP_HTML_Tag_Processor $target ): void {
+		$target->bytes_already_parsed = $this->bytes_already_parsed;
+		$target->skip_newline_at      = $this->skip_newline_at;
+		$target->parsing_namespace    = $this->parsing_namespace;
+		$target->compat_mode          = $this->compat_mode;
+	}
+
+	/**
 	 * Switches parsing mode into a new namespace, such as when
 	 * encountering an SVG tag and entering foreign content.
 	 *
