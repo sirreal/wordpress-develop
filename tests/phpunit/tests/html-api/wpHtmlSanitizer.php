@@ -107,8 +107,8 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<p title="one">Text</p>',
 			),
 			'attribute and text escaping'   => array(
-				'<p title="&quot;&amp;&#13;">&lt;b&gt; &amp;lt;</p>',
-				'<p title="&quot;&amp;&#xD;">&lt;b&gt; &amp;lt;</p>',
+				'<p title="&quot;&amp;&#13;\'">&lt;b&gt; &amp;lt;\'</p>',
+				'<p title="&quot;&amp;&#xD;&apos;">&lt;b&gt; &amp;lt;&apos;</p>',
 			),
 			'preformatted leading newline'  => array( "<pre>\n\nx</pre>", "<pre>\n\nx</pre>" ),
 			'RCDATA'                        => array(
@@ -173,6 +173,21 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 		$this->assertSame( $fragment, WP_HTML_Sanitizer::sanitize( $fragment ) );
 		$this->assertNull( WP_HTML_Sanitizer::sanitize( $deeper ) );
 		$this->assertSame( $fragment, WP_HTML_Sanitizer::sanitize( $deeper, array( 'replaceWithChildrenElements' => array( 'section' ) ) ) );
+	}
+
+	/**
+	 * The input limit counts every element, including removed and unwrapped ancestors.
+	 */
+	public function test_input_nesting_limit(): void {
+		$fragment = str_repeat( '<div>', 1022 ) . 'text' . str_repeat( '</div>', 1022 );
+		$deeper   = "<div>{$fragment}</div>";
+		$remove   = array( 'removeElements' => array( 'div' ) );
+		$unwrap   = array( 'replaceWithChildrenElements' => array( 'div' ) );
+
+		$this->assertSame( '', WP_HTML_Sanitizer::sanitize( $fragment, $remove ) );
+		$this->assertSame( 'text', WP_HTML_Sanitizer::sanitize( $fragment, $unwrap ) );
+		$this->assertNull( WP_HTML_Sanitizer::sanitize( $deeper, $remove ) );
+		$this->assertNull( WP_HTML_Sanitizer::sanitize( $deeper, $unwrap ) );
 	}
 
 	/**

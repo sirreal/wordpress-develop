@@ -28,12 +28,29 @@ final class WP_HTML_Sanitizer {
 	);
 
 	/**
+	 * Namespace URIs for adjusted foreign attributes.
+	 *
+	 * @since 7.3.0
+	 * @var string[]
+	 */
+	private const ATTRIBUTE_NAMESPACES = array(
+		'xlink' => WP_HTML_Sanitizer_Policy::XLINK_NAMESPACE,
+		'xml'   => 'http://www.w3.org/XML/1998/namespace',
+		'xmlns' => 'http://www.w3.org/2000/xmlns/',
+	);
+
+	/**
 	 * Sanitizes a UTF-8 HTML fragment for use in an HTML BODY.
 	 *
 	 * The default preset allows a subset of HTML, SVG and MathML. An array
 	 * specifies a complete SanitizerConfig. An empty array permits all elements
 	 * and attributes except those removed by the mandatory safety checks.
 	 * Custom configurations can allow CSS, custom elements and application data.
+	 * Parsers without HTML processing instruction support interpret allowed
+	 * processing instructions as comments, even when comments are disabled.
+	 *
+	 * Configuration keys must be known fields. Use PHP lists for sequences,
+	 * associative arrays for dictionaries, strings for names and booleans for flags.
 	 *
 	 *     WP_HTML_Sanitizer::sanitize( '<p id="one">Hello</p>' );
 	 *     // '<p>Hello</p>'
@@ -46,8 +63,9 @@ final class WP_HTML_Sanitizer {
 	 *
 	 * Use the result only in the same parsing context. Other contexts, including
 	 * attributes, foreign content and raw text, have different escaping rules.
-	 * Browsers can flatten deeply nested trees. The output is limited to 512
-	 * nested elements including the HTML and BODY context elements.
+	 * Input may nest up to 1024 elements, including those the sanitizer removes.
+	 * Browsers can flatten deeply nested trees, so output may nest up to 512
+	 * elements. Both limits count the HTML and BODY context elements.
 	 *
 	 * @since 7.3.0
 	 *
@@ -125,6 +143,10 @@ final class WP_HTML_Sanitizer {
 				continue;
 			}
 
+			if ( $processor->get_current_depth() > 1024 ) {
+				return null;
+			}
+
 			$namespace = self::NAMESPACES[ $ns ];
 			$in_html   = 'html' === $ns;
 			$name      = $in_html ? strtolower( $tag ) : $processor->get_qualified_tag_name();
@@ -186,7 +208,7 @@ final class WP_HTML_Sanitizer {
 	}
 
 	/**
-	 * Verifies that reparsing the result needs no further filtering.
+	 * Checks that reparsing the output preserves its serialization and element namespaces.
 	 *
 	 * Removing a parent can change its children's namespaces without changing
 	 * their markup. The parser can also insert new elements, such as TBODY.
@@ -247,14 +269,13 @@ final class WP_HTML_Sanitizer {
 			// The processor separates adjusted foreign attribute prefixes with a space.
 			if ( str_contains( $qualified, ' ' ) ) {
 				list( $prefix, $name ) = explode( ' ', $qualified, 2 );
-				$namespace             = array(
-					'xlink' => WP_HTML_Sanitizer_Policy::XLINK_NAMESPACE,
-					'xml'   => 'http://www.w3.org/XML/1998/namespace',
-					'xmlns' => 'http://www.w3.org/2000/xmlns/',
-				)[ $prefix ];
-				$qualified             = "{$prefix}:{$name}";
+				if ( ! isset( self::ATTRIBUTE_NAMESPACES[ $prefix ] ) ) {
+					continue;
+				}
+				$namespace = self::ATTRIBUTE_NAMESPACES[ $prefix ];
+				$qualified = "{$prefix}:{$name}";
 			} elseif ( 'xmlns' === $qualified && WP_HTML_Sanitizer_Policy::HTML_NAMESPACE !== $element_namespace ) {
-				$namespace = 'http://www.w3.org/2000/xmlns/';
+				$namespace = self::ATTRIBUTE_NAMESPACES['xmlns'];
 			}
 
 			if ( ! self::is_serializable_name( $qualified ) || ! $rules->allows_attribute( $element, $element_namespace, $name, $namespace ) ) {
@@ -285,6 +306,9 @@ final class WP_HTML_Sanitizer {
 
 	/**
 	 * Escapes text and quoted attribute values for serialization.
+	 *
+	 * The stability check compares these bytes with the output of
+	 * WP_HTML_Processor::serialize_token(), which uses the same escaping rules.
 	 *
 	 * @since 7.3.0
 	 *
