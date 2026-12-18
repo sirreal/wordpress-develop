@@ -1,0 +1,127 @@
+<?php
+/**
+ * Tests for misnested formatting elements in the HTML Processor.
+ *
+ * @package WordPress
+ * @subpackage HTML-API
+ *
+ * @group html-api
+ *
+ * @coversDefaultClass WP_HTML_Processor
+ */
+class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
+	/**
+	 * @covers ::run_adoption_agency_algorithm
+	 * @covers ::reconstruct_active_formatting_elements
+	 *
+	 * @dataProvider data_misnested_formatting
+	 *
+	 * @param string $html     Input fragment.
+	 * @param string $expected Serialization of the resulting tree.
+	 */
+	public function test_misnested_formatting( $html, $expected ) {
+		$this->assertSame( $expected, WP_HTML_Processor::normalize( $html ) );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_misnested_formatting() {
+		return array(
+			'Reconstruct the same entries twice in list order' => array(
+				'<p><b title=x><i>A<p>B<p>C</i>D</b>E',
+				'<p><b title="x"><i>A</i></b></p><p><b title="x"><i>B</i></b></p><p><b title="x"><i>C</i>D</b>E</p>',
+			),
+			'Only the inner B is absent from the stack' => array(
+				'<b id=x><p><b id=y>A</p></b>B',
+				'<b id="x"><p><b id="y">A</b></p>B</b>',
+			),
+			'OBJECT marker limits both adoption and reconstruction' => array(
+				'<b>A<object><p><i>B</p></b>C</object>D',
+				'<b>A<object><p><i>B</i></p><i>C</i></object>D</b>',
+			),
+			'An evicted B still closes under the any other end tag rule' => array(
+				'<b><b><b><b>1</b></b></b><span>2</b>3',
+				'<b><b><b><b>1</b></b></b><span>2</span></b>3',
+			),
+			'Compare parsed attributes when limiting identical entries to three' => array(
+				'<p><b title=a><b TITLE="&#97;"><b title=a><b title=a>x</p>y',
+				'<p><b title="a"><b title="a"><b title="a"><b title="a">x</b></b></b></b></p><b title="a"><b title="a"><b title="a">y</b></b></b>',
+			),
+			'Each B adopts its own children across nested blocks' => array(
+				'<b id=1>A<div>B<b id=2>C<div>D</b>E</b>F',
+				'<b id="1">A</b><div><b id="1">B<b id="2">C</b></b><div><b id="1"><b id="2">D</b>E</b>F</div></div>',
+			),
+			'The inner loop counts SPAN but only copies formatting elements' => array(
+				'<b><i><span><u><em><div>X</b>Y</div>Z',
+				'<b><i><span><u><em></em></u></span></i></b><u><em><div><b>X</b>Y</div>Z</em></u>',
+			),
+			'Reconstruct EM inside and outside the adopted block' => array(
+				'<b><i><div>A<em>B</b>C</div>D',
+				'<b><i></i></b><i><div><b>A<em>B</em></b><em>C</em></div><em>D</em></i>',
+			),
+			'The eighth adoption leaves the replacement B open' => array(
+				'<b>A' . str_repeat( '<div>', 8 ) . 'B</b>C',
+				'<b>A</b>' . str_repeat( '<div><b></b>', 7 ) . '<div><b>BC</b>' . str_repeat( '</div>', 8 ),
+			),
+			'A second A start tag triggers adoption'    => array(
+				'<a href=x><i>A<div>B<a href=y>C</a>D',
+				'<a href="x"><i>A</i></a><i><div><a href="x">B</a><a href="y">C</a>D</div></i>',
+			),
+			'A second NOBR start tag triggers adoption' => array(
+				'<nobr><em>A<div>B<nobr>C</nobr>D',
+				'<nobr><em>A</em></nobr><em><div><nobr>B</nobr><nobr>C</nobr>D</div></em>',
+			),
+		);
+	}
+
+	/**
+	 * @covers ::next_tag
+	 * @covers ::get_attribute
+	 * @covers ::get_attribute_names_with_prefix
+	 * @covers ::class_list
+	 */
+	public function test_reconstructed_element_has_original_attributes() {
+		$processor = WP_HTML_Processor::create_fragment( '<p><b class="x y" data-id="a&amp;b" data-id=2>A<p>B' );
+
+		$this->assertTrue( $processor->next_tag( 'B' ) );
+		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'y' ) ) );
+		$this->assertSame( array( 'x', 'y' ), iterator_to_array( $processor->class_list() ) );
+		$this->assertSame( array( 'data-id' ), $processor->get_attribute_names_with_prefix( 'data-' ) );
+		$this->assertSame( 'a&b', $processor->get_attribute( 'DATA-ID' ) );
+		$this->assertFalse( $processor->set_attribute( 'data-id', 'other' ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'B', $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * @covers ::get_breadcrumbs
+	 * @covers ::next_token
+	 * @covers ::set_attribute
+	 */
+	public function test_adopted_block_keeps_its_source_position_and_reports_its_final_parent() {
+		$processor = WP_HTML_Processor::create_fragment( '<b><i>A<div>B</b>C</div>D' );
+
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertSame( array( 'HTML', 'BODY', 'I', 'DIV' ), $processor->get_breadcrumbs() );
+		$this->assertTrue( $processor->set_attribute( 'id', 'moved' ) );
+		$this->assertSame( '<b><i>A<div id="moved">B</b>C</div>D', $processor->get_updated_html() );
+
+		$paths = array();
+		while ( $processor->next_token() ) {
+			if ( '#text' === $processor->get_token_type() ) {
+				$paths[] = array( $processor->get_modifiable_text(), $processor->get_breadcrumbs() );
+			}
+		}
+
+		$this->assertNull( $processor->get_last_error() );
+		$this->assertSame(
+			array(
+				array( 'B', array( 'HTML', 'BODY', 'I', 'DIV', 'B', '#text' ) ),
+				array( 'C', array( 'HTML', 'BODY', 'I', 'DIV', '#text' ) ),
+				array( 'D', array( 'HTML', 'BODY', 'I', '#text' ) ),
+			),
+			$paths
+		);
+	}
+}
