@@ -212,4 +212,20 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertSame( array( '<i>', '<b>', '<!--a-->', '</b>', '<div>', '<b>', '<!--b-->', 'x', '</b>', '<!--c-->' ), $events );
 		$this->assertSame( WP_HTML_Processor::ERROR_UNSUPPORTED, $processor->get_last_error() );
 	}
+
+	/**
+	 * @covers WP_HTML_Open_Elements::has_node_in_scope
+	 */
+	public function test_scope_distinguishes_copies_of_the_same_formatting_element() {
+		$open  = new WP_HTML_Open_Elements();
+		$outer = new WP_HTML_Token( null, 'B', false );
+		$inner = new WP_HTML_Token( null, 'B', false );
+		$open->push( $outer );
+		$open->push( new WP_HTML_Token( '1', 'OBJECT', false ) );
+		$open->push( $inner );
+
+		$this->assertTrue( $open->has_element_in_scope( 'B' ) );
+		$this->assertTrue( $open->has_node_in_scope( $inner ) );
+		$this->assertFalse( $open->has_node_in_scope( $outer ) );
+	}
 }

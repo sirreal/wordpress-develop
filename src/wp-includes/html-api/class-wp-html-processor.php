@@ -6284,7 +6284,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				$list->remove_node( $format );
 				return;
 			}
-			if ( ! $open->has_element_in_scope( $format ) ) {
+			if ( ! $open->has_node_in_scope( $format ) ) {
 				return;
 			}
 
