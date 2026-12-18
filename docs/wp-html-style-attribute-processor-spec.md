@@ -8,8 +8,8 @@ attribute, excluding HTML attribute syntax, entity decoding, and any surrounding
 declaration-block braces.
 
 The processor preserves the CSS declaration-list model. Duplicate declarations
-remain distinct. Invalid CSS fragments are skipped or preserved according to CSS
-parser semantics unless a requested mutation cannot be proven safe.
+remain distinct. Text CSS ignores is skipped by the cursor, kept when nothing is
+edited, and left out of the output after an edit.
 
 The processor's north star is:
 
@@ -20,24 +20,36 @@ The processor's north star is:
 
 ## Construction
 
-Creation uses:
+Creation uses the public constructor:
 
 ```php
-WP_HTML_Style_Attribute_Processor::create( $decoded_css_text )
+new WP_HTML_Style_Attribute_Processor( $decoded_css_text )
 ```
 
-The constructor is private. `create()` accepts only string input and returns a
-processor instance of the called class. The implementation must remain
-compatible with WordPress' supported PHP versions, so the runtime signature may
-use PHPDoc and explicit validation instead of PHP syntax unavailable in those
-versions.
+The constructor accepts a string, `true` or `null`, the values
+`WP_HTML_Tag_Processor::get_attribute( 'style' )` returns. `true` (an attribute
+with no value) and `null` (a missing attribute) give an empty style. Any other
+type throws a `TypeError`. The implementation must remain compatible with
+WordPress' supported PHP versions, so the runtime signature uses PHPDoc and
+explicit validation instead of a union type.
 
-Callers must not pass raw `WP_HTML_Tag_Processor::get_attribute( 'style' )`
-results directly unless they have already checked that the result is a string.
-Missing or boolean attributes are an HTML-layer concern, not accepted CSS text.
+Creating a processor does not scan the style text. `next_declaration()` reads
+tokens forward from where the previous call stopped.
 
-Parsing is lazy. Creating a processor does not scan the style text until cursor
-movement, mutation validation, or serialization requires it.
+## Memory
+
+Memory does not grow with the length of the style, except for the output and
+the edits the caller makes. The processor keeps:
+
+- the current declaration's offsets and, after an edit, its text;
+- the closing characters of the blocks open in the current declaration, one
+  byte per block;
+- after the first edit, the output written so far;
+- the appended declarations.
+
+Each declaration starts between declarations with no block open, so reading
+the next one needs nothing from the ones before it. An edit is checked on its
+own text, so it needs nothing from the rest of the style either.
 
 ## Declaration Model
 
@@ -47,14 +59,12 @@ The processor models each CSS declaration as:
 property-name: component-value-list !important?
 ```
 
-The internal declaration data consists of:
+The current declaration's data consists of:
 
 - decoded property name;
-- authored property-name source when available;
-- value component list source range and token index range;
-- `!important` flag;
-- nullable source range for the parsed priority span;
-- source ranges needed for safe mutation and verification.
+- byte offsets of the name, the value, the priority and the end of the text;
+- the closing characters CSS adds at the end of the style, when the
+  declaration ends there.
 
 `!important` is not part of the value, including for custom properties.
 
@@ -63,32 +73,37 @@ The internal declaration data consists of:
 Initial public methods:
 
 ```php
-public static function create( $decoded_css_text );
+public function __construct( $decoded_css_text );
 public function next_declaration( ?string $property_name = null ): bool;
 public function get_property_name(): ?string;
 public function is_important(): ?bool;
-public function get_value_tokens(): ?array;
+public function get_value_tokens(): ?Generator;
+public function get_value(): ?string;
+public function serialize_declaration(): ?string;
 public function set_value( string $value, ?bool $important = null ): bool;
 public function set_important( bool $important ): bool;
 public function remove_declaration(): bool;
 public function append_declaration( string $property_name, string $value, bool $important = false ): bool;
 public function get_updated_style(): string;
+public function get_last_error(): ?string;
 ```
 
 The processor exposes a declaration value as tokens, through
-`get_value_tokens()`, and not as a string: there is no `get_value()` or
+`get_value_tokens()`, and as the text `serialize_declaration()` writes for it,
+through `get_value()`. No method returns the value's source text: there is no
 `get_raw_value()`. Consumers that check or re-serialize values need tokens; a
 string would be re-tokenized by every consumer.
 
 Bookmarks, seek, and rewind are out of scope. Callers that need to rescan should
-create a new processor from the updated style text.
+construct a new processor from the updated style text.
 
 ## Cursor Semantics
 
 `next_declaration()` advances a forward-only cursor over CSS declarations.
 
 All current-declaration getters return `null` when the cursor is not positioned
-on a valid declaration. This includes `is_important()` and `get_value_tokens()`.
+on a valid declaration. This includes `is_important()`, `get_value_tokens()` and
+`get_value()`.
 
 After `remove_declaration()` succeeds, the cursor becomes invalid until
 `next_declaration()` advances it. A second removal on the same invalid cursor
@@ -97,18 +112,15 @@ returns `false`.
 After `set_value()` or `set_important()` succeeds without removing the
 declaration, the cursor remains on the same logical declaration.
 
-`set_value( '' )` removes the current declaration. On success it has the same
-cursor semantics as `remove_declaration()`.
+`append_declaration()` does not move the cursor, and the cursor never visits
+appended declarations: a `next_declaration()` loop that appends ends at the end
+of the style passed to the constructor. A new processor over `get_updated_style()` reads them.
 
-`append_declaration()` does not move the cursor. If the cursor was exhausted, it
-remains invalid until a later `next_declaration()` advances to the appended
+After `set_value()` or `set_important()`, the getters read the edited
 declaration.
 
-`next_declaration()` flushes pending safe edits before advancing because
-advancement must reflect the updated declaration list.
-
-Current-position getters should reflect successful pending edits without forcing
-a full reparse where practical, following HTML API style.
+Every call takes time in proportion to the text it reads or writes, so editing
+every declaration of a style takes time in proportion to its length.
 
 ## Property Names
 
@@ -123,9 +135,9 @@ exactly because casing is semantic.
 - ordinary property names are returned lowercase;
 - custom property names preserve exact decoded casing.
 
-Edits preserve authored property-name spelling when the declaration already
-exists. Appended ordinary properties serialize lowercase because there is no
-authored spelling to preserve. Appended custom properties preserve exact casing.
+Edits and appends write the property name as `get_property_name()` returns it,
+escaped as an identifier: ordinary properties lowercase, custom properties with
+their exact casing.
 
 Appended property names must be valid plaintext CSS property names. The processor
 does not escape arbitrary strings into identifiers. Custom properties follow the
@@ -133,38 +145,57 @@ same validity rule with the required `--` prefix.
 
 ## Value Tokens
 
-`get_value_tokens()` returns the current declaration's value as a list of CSS
-tokens, or `null` when the cursor is not on a declaration. Each token is an
-array with the keys `type`, `value`, `unit`, `start`, `length`, and `end`:
+`get_value_tokens()` returns a generator that yields the current declaration's
+value as `WP_CSS_Token` objects, one at a time, or `null` when the cursor is not
+on a declaration. A token's getters give its type (a `WP_CSS_Token_Processor`
+`TOKEN_*` constant), type flag, decoded value, decoded dimension unit, byte
+offset and byte length in the style text. `is_complete_token()` reports whether
+the input supplied the closing delimiter, if required, and every escape
+finished.
 
-- `type` is a `WP_CSS_Token_Processor` `TOKEN_*` constant;
-- `value` is the token value as `WP_CSS_Token_Processor::get_token_value()`
-  returns it: decoded, a dimension's number without its unit, a hash's name
-  without `#`, and `null` for tokens without a value;
-- `unit` is the decoded unit of a dimension token, as
-  `WP_CSS_Token_Processor::get_token_unit()` returns it, and `null` for every
-  other token type;
-- `start` and `length` are the token's byte offset and byte length in the
-  style text, and `end` is `start + length`.
+The generator yields the value only. Leading and trailing whitespace and
+comments and the `!important` priority are excluded; whitespace and comments
+between value tokens are included. A declaration with no value tokens, such as
+`color:;`, yields nothing.
 
-The list covers the value only. Leading and trailing whitespace and comments
-and the `!important` priority are excluded; whitespace and comments between
-value tokens are included. A declaration with no value tokens, such as
-`color:;`, returns an empty list.
+The generator tokenizes the value's byte range with a `WP_CSS_Token_Processor`
+range processor and creates each token when it reaches it, so reading a value
+keeps one token in memory, not one per token of the value. A caller that reads
+the tokens more than once collects them with `iterator_to_array()`.
 
-Offsets index the current style text, which `get_updated_style()` returns.
-Before any mutation that is the text passed to `create()`. A successful
-mutation reparses the updated text, and the offsets follow it.
+Offsets index the text the tokens were read from: the text passed to the
+constructor, or, after `set_value()` or `set_important()`, the edited
+declaration's own text, which starts at offset 0. The generator reads the text
+the current declaration has when `get_value_tokens()` is called. A mutation made
+after the call does not change what the generator yields, even when the
+generator has not been read. To read the value after a mutation, call
+`get_value_tokens()` again.
 
-Re-tokenizing the source slice from the first token's `start` to the last
-token's `end` with `WP_CSS_Token_Processor` yields the same `type`, `value` and
-`unit` sequence. Consumers may rely on this to re-serialize a value or to hand the
-slice to another tokenizer-based check.
+The range processor preserves the context after the last value token.
+For example, a backslash before a newline is a complete delimiter token.
+If the slice ends at that backslash and is tokenized on its own, the
+backslash starts an unfinished escape instead.
 
-Two alternatives were considered. A `WP_CSS_Token_Processor` positioned over the
-value's range would need range support in the tokenizer and give consumers a
-forward-only cursor over tokens the processor already holds. A raw string would
-be re-tokenized by every consumer.
+Two alternatives were considered. Returning the `WP_CSS_Token_Processor` range
+processor would expose a tokenizer instance; the processor exposes none. A raw
+string would be re-tokenized by every consumer.
+
+## Serializing A Declaration
+
+`serialize_declaration()` writes the current declaration from its parsed parts,
+or returns `null` when the cursor is not on a declaration. The property name is
+escaped as an identifier. The value is written from its tokens with
+`WP_CSS_Token_Serializer::serialize()`: comments are dropped, each whitespace run
+becomes one space, and blocks left open at the end of the style are closed. The
+result is `name: value;` or `name: value !important;`, and CSS reads it as the same
+declaration.
+
+`get_value()` returns the `value` part of that text, or `null` when the cursor is
+not on a declaration. The `!important` priority is not part of it, and it is an
+empty string when the declaration has no value tokens.
+
+This is the public way to write CSS from a parsed declaration. Token lists are
+not a public unit for writing CSS: `WP_CSS_Token_Serializer` is internal.
 
 ## Value Validation
 
@@ -184,8 +215,7 @@ properties and value grammars.
 
 Values must be complete and self-contained. Reject inputs that:
 
-- are empty after CSS whitespace trimming, except `set_value( '' )`, which
-  removes the current declaration;
+- are empty after CSS whitespace trimming;
 - contain top-level declaration separators such as semicolons;
 - contain a top-level `!important`, because priority is a separate argument;
 - contain bad strings or bad URLs;
@@ -208,14 +238,13 @@ top-level `!important` in `$value`.
 
 `set_important()` changes only declaration priority.
 
-When clearing importance, the processor may remove only the parsed priority span
-when that is safe. If minimal removal is unsafe, it may normalize the current
-declaration as long as it preserves CSS structure and the existing value's
-semantics. If that cannot be proven, it returns `false`.
-
-When setting importance, the processor adds canonical ` !important` at the
-parsed value end or normalizes the declaration if necessary. It must verify that
-the updated declaration reparses as important.
+Clearing importance ends the declaration after its value. Setting it writes
+` !important` before the declaration's final `;`. `set_important()` on a
+declaration always succeeds: the text before the inserted ` !important` or `;`
+ends in a token that the next character does not extend, because text left
+open at the end of the style is closed first, a token that ends in an escape at
+the end of the style is written from its tokens, and a value that ends in a `\`
+delim keeps the newline after the `\`.
 
 ## Mutation Atomicity And Verification
 
@@ -230,9 +259,10 @@ Every successful mutation must preserve the expected declaration-list structure.
 `set_value()` must not let an input value merge, split, hide, or otherwise change
 declarations beyond the intended current declaration.
 
-The public contract describes guarantees, not the exact validation mechanism.
-Synthetic declarations, parser comparisons, token-level checks, and reparsing are
-implementation details.
+An edit is checked on its own text: that text must parse as exactly one
+declaration that ends at its own final `;`, with no block left open and no bad
+string or bad URL, and with the expected name, priority and value. Its first
+token is the name and its last is the `;`, so no token joins one on either side.
 
 Multiple mutations to the same logical declaration collapse to the final
 intended state. Mutations to different declarations in one pass are allowed when
@@ -241,21 +271,23 @@ list.
 
 ## Formatting And Normalization
 
-The processor preserves surrounding text, comments, ignored invalid fragments,
-and authored spelling when cheap and safe.
+Without edits, `get_updated_style()` returns the style unchanged.
 
-Minimal edits are a lower priority than safety, correctness, preserved CSS
-structure, and semantic preservation. Any normalization required to satisfy
-those higher priorities is allowed, but normalization that rewrites an existing
-declaration value must be strict: it must serialize from parsed token/component
-data with equivalent CSS semantics. If equivalence cannot be proven, the
-mutation returns `false`.
+After any edit, it returns a CSSOM declaration block: the declarations CSS
+keeps, each ending in `;`, separated by one space. Text CSS ignores, and
+comments and whitespace between declarations, are left out. A style with every
+declaration removed gives `''`. A declaration that was not edited keeps its
+text from the start of its name to the end of its value or priority, comments
+and spelling included.
 
-`set_value()` trims supplied values according to CSS whitespace.
+`set_value()` and `append_declaration()` write a declaration as
+`serialize_declaration()` does: `name: value;` or `name: value !important;`, with
+the name escaped as an identifier and the value written from its tokens. Comments
+and whitespace before and after a supplied value are removed, comments inside it
+are dropped, and each whitespace run inside it becomes one space. Nothing is
+copied from the supplied text.
 
-When possible, `set_value()` replaces the current declaration's value and
-priority portion rather than normalizing the whole declaration. Correctness wins
-over whitespace preservation.
+`set_value()` rewrites the whole current declaration.
 
 ## Invalid Fragments
 
@@ -279,61 +311,103 @@ invalid declaration runs to the next top-level semicolon. The CSS Syntax editor'
 draft ends parsing at a top-level `}` instead; browsers and web-platform-tests do
 not, and csswg-drafts#11113 tracks the conflict.
 
-Ignored invalid fragments are preserved where possible. Mutations touching a
-style containing invalid chunks must verify that the declaration-list structure
-remains safe. If preservation and a requested mutation are incompatible, the
-mutation returns `false` or normalizes only the range necessary to preserve
-semantics and structure.
+Ignored text is kept when nothing is edited and left out after an edit.
 
-## Append And EOF Repair
+## End Of Input
 
-`append_declaration()` may succeed even when trailing text is malformed, but only
-when the processor can preserve existing CSS semantics.
-
-When trailing declaration text is valid only because CSS closes an unclosed
-function or block at EOF, appending must materialize the missing closing
-delimiters before inserting the new declaration.
-
-Example:
+CSS closes a string, comment, URL or block left open at the end of the style.
+After an edit, the output adds the closing characters, so a declaration that
+ends there reads the same when text follows it. Text inside an open block,
+whitespace included, is kept before the closers.
 
 ```css
-color: var(--x
+--a: f(x /* c
 ```
 
-Appending `background: white` should produce a structurally safe equivalent such
-as:
+Appending `e: f` gives:
 
 ```css
-color: var(--x); background: white;
+--a: f(x /* c*/); e: f;
 ```
 
-EOF repair is part of a successful append and appears in `get_updated_style()`.
-Repair should insert only the specific missing delimiters discovered from parser
-or tokenizer state, plus the boundary needed before the appended declaration. If
-the processor cannot determine a precise repair, append returns `false`.
+An unfinished escape at the end of a string is dropped. In an identifier,
+at-keyword, hash, dimension or URL, an unfinished escape represents U+FFFD.
+The processor writes the declaration from its tokens so that the backslash
+doesn't escape the next character it appends.
 
-EOF repair is essential for append. `set_value()` replacement values must be
-self-contained and do not receive EOF repair.
+`append_declaration()` succeeds whenever the appended declaration is valid and
+the style stays within the nesting limit. The values `set_value()` and
+`append_declaration()` receive must be self-contained and are not closed this
+way.
+
+## Nesting Limit
+
+The processor reads at most `MAX_NESTING_DEPTH` (10,000) blocks open at once,
+wherever CSS opens them: values, dropped values, at-rules and ignored text.
+When `next_declaration()` or `get_updated_style()` reads text that opens more,
+the processor stops, as `WP_HTML_Processor` stops on markup it does not
+support:
+
+- `get_last_error()` returns `ERROR_EXCEEDED_MAX_NESTING_DEPTH`.
+- `next_declaration()` returns `false`, then and on every later call. The
+  getters return `null`.
+- `set_value()`, `set_important()`, `remove_declaration()` and
+  `append_declaration()` return `false`.
+- Without edits, `get_updated_style()` returns the style unchanged.
+- After an edit, `get_updated_style()` returns the updated style up to the
+  declaration, at-rule or ignored text the processor stopped in, then the
+  style from the start of that text, unchanged. That text can contain
+  declarations the processor never read.
+
+```css
+a: b; width: ((((…; c: d
+```
+
+Setting `a` to `x` gives:
+
+```css
+a: x; width: ((((…; c: d
+```
+
+When the style after the cursor is longer than `MAX_NESTING_DEPTH` bytes, the
+first `append_declaration()` reads it to its end, keeping no tokens. A shorter
+text is not read, since each block it opens takes at least one byte. When the
+text opens more than `MAX_NESTING_DEPTH` blocks, the append and every later one
+return `false` and append nothing; the processor stops when the cursor or
+`get_updated_style()` reaches the text. An append that returns `true` is in the
+output.
+
+A consumer that must not pass on text the processor did not read checks
+`get_last_error()` after `get_updated_style()`.
+
+A value passed to `set_value()` or `append_declaration()` may open at most
+`MAX_NESTING_DEPTH` blocks.
 
 ## Test Requirements
 
 Tests should cover:
 
-- private construction and `create()` behavior;
+- construction, including `true`, `null` and other non-string input;
 - decoded string input boundary;
 - declaration traversal, duplicate preservation, and property-name matching;
 - getter `null` behavior off-cursor;
-- absence of public raw value getter in the first API;
 - value token view: `null` off-cursor, trivia and priority exclusion, offsets
-  into the style text, and the re-tokenization invariant;
+  into the text the tokens were read from, and the re-tokenization invariant;
 - `set_value()` priority preservation, setting, clearing, and empty-value
-  removal;
-- `set_important()` setting, clearing, cursor behavior, and safe normalization;
-- rejection of unsafe values and property names with atomic failure;
-- append behavior, duplicate appends, exhausted cursor behavior, and empty-value
   rejection;
-- EOF repair for append and failure when repair cannot be precise;
+- `set_important()` setting, clearing, cursor behavior, and values that end
+  in a `\` or in text left open at the end of the style;
+- rejection of unsafe values and property names with atomic failure;
+- append behavior, duplicate appends, a cursor that never visits appended
+  declarations, and empty-value rejection;
+- closing text left open at the end of the style, including a final `\`;
+- the nesting limit: reading at the limit, stopping past it, edits before the
+  stop kept with the rest of the style copied, and appends refused when the
+  rest of the style passes the limit;
+- the declaration-block output after an edit, and the unchanged style without
+  one;
 - invalid fragments, comments, adjacent declarations, and removal ranges;
+- peak memory that does not grow with the number of declarations;
 - preservation of authored spelling where required;
 - integration with `WP_HTML_Tag_Processor::set_attribute()` after callers supply
   decoded string input.

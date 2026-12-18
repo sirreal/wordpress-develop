@@ -4,6 +4,8 @@
  * Comprehensive CSS processor tests based on the CSS Syntax Level 3 specification.
  *
  * @group css-api
+ *
+ * @coversDefaultClass WP_CSS_Token_Processor
  */
 class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 	/**
@@ -12,15 +14,14 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 	 * @dataProvider corpus_provider
 	 */
 	public function test_processor_matches_spec( string $css, array $expected_tokens ): void {
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor );
+		$actual_tokens = $this->collect_tokens( $css );
 		$this->assertSame( $expected_tokens, $actual_tokens );
 	}
 
 	/**
 	 * Provides the test cases derived from the @rmenke/css-tokenizer-tests corpus (MIT).
 	 *
-	 * @see https://github.com/romainmenke/css-tokenizer-tests/
+	 * @link https://github.com/romainmenke/css-tokenizer-tests/
 	 * @return array
 	 */
 	public static function corpus_provider(): array {
@@ -28,13 +29,15 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Collects all tokens from a CSS processor into an array.
+	 * Tokenizes CSS and collects every token into an array.
 	 *
-	 * @param WP_CSS_Token_Processor $processor The CSS processor.
-	 * @return array Array of tokens with type, raw, startIndex, endIndex, structured.
+	 * @param string        $css  CSS to tokenize.
+	 * @param string[]|null $keys Optional. Keys to keep on each token. Default all.
+	 * @return array Array of tokens with type, raw, startIndex, endIndex, value, unit and numberType.
 	 */
-	public static function collect_tokens( WP_CSS_Token_Processor $processor, $keys = null ): array {
-		$tokens = array();
+	public static function collect_tokens( string $css, ?array $keys = null ): array {
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$tokens    = array();
 
 		while ( $processor->next_token() ) {
 			$type = $processor->get_token_type();
@@ -44,20 +47,19 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 			$token = array(
 				'type'       => $type,
-				'raw'        => $processor->get_unnormalized_token(),
+				'raw'        => substr( $css, $byte_start, $processor->get_token_length() ),
 				'startIndex' => $byte_start,
 				'endIndex'   => $byte_end,
-				'normalized' => $processor->get_normalized_token(),
-				'value'      => $processor->get_token_value(),
+				'value'      => $processor->get_token()->get_value(),
 			);
-			if ( null !== $processor->get_token_unit() ) {
-				$token['unit'] = $processor->get_token_unit();
+			if ( null !== $processor->get_token()->get_unit() ) {
+				$token['unit'] = $processor->get_token()->get_unit();
 			}
 			if (
 				WP_CSS_Token_Processor::TOKEN_NUMBER === $type ||
 				WP_CSS_Token_Processor::TOKEN_DIMENSION === $type
 			) {
-				$token['numberType'] = $processor->get_token_type_flag();
+				$token['numberType'] = $processor->get_token()->get_flag();
 			}
 
 			if ( null !== $keys ) {
@@ -81,7 +83,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_STRING, $processor->get_token_type() );
-		$this->assertSame( $expected_value, $processor->get_token_value() );
+		$this->assertSame( $expected_value, $processor->get_token()->get_value() );
 	}
 
 	/**
@@ -108,7 +110,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_STRING, $processor->get_token_type() );
-		$this->assertSame( 'string', $processor->get_token_value() );
+		$this->assertSame( 'string', $processor->get_token()->get_value() );
 	}
 
 	/**
@@ -148,7 +150,57 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_URL, $processor->get_token_type() );
-		$this->assertSame( "string\u{FFFD}", $processor->get_token_value() );
+		$this->assertSame( "string\u{FFFD}", $processor->get_token()->get_value() );
+	}
+
+	/**
+	 * Tests that preprocessing replaces NUL in the token value and keeps the source bytes.
+	 *
+	 * NUL becomes U+FFFD before tokenization, so it is valid inside an unquoted
+	 * URL. Other control bytes still produce a bad-url token.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_preprocessed_token_keeps_source_bytes
+	 */
+	public function test_preprocessed_token_keeps_source_bytes( string $css, string $expected_type, ?string $expected_value ): void {
+		$processor = WP_CSS_Token_Processor::create( $css );
+
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( $expected_type, $processor->get_token_type() );
+		$this->assertSame( $expected_value, $processor->get_token()->get_value() );
+		$this->assertSame( 0, $processor->get_token_start() );
+		$this->assertSame( strlen( $css ), $processor->get_token_length() );
+		$this->assertFalse( $processor->next_token() );
+	}
+
+	/**
+	 * Data provider for test_preprocessed_token_keeps_source_bytes().
+	 *
+	 * @return Generator
+	 */
+	public static function data_preprocessed_token_keeps_source_bytes(): Generator {
+		yield 'NUL as the URL' => array( "url(\x00)", WP_CSS_Token_Processor::TOKEN_URL, "\u{FFFD}" );
+		yield 'NUL before text' => array( "url(\x00a)", WP_CSS_Token_Processor::TOKEN_URL, "\u{FFFD}a" );
+		yield 'NUL inside text' => array( "url(a\x00b)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}b" );
+		yield 'NUL before closing parenthesis' => array( "url(a\x00)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}" );
+		yield 'NUL before EOF' => array( "url(a\x00", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}" );
+		yield 'consecutive NUL bytes' => array( "url(a\x00\x00b)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}\u{FFFD}b" );
+		yield 'escaped literal NUL' => array( "url(a\\\x00b)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}b" );
+		yield 'zero escape' => array( 'url(a\0 b)', WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}b" );
+		yield 'zero escape followed by CRLF' => array( "url(a\\0\r\nb)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}b" );
+		yield 'NUL followed by trailing CRLF' => array( "url(a\x00\r\n)", WP_CSS_Token_Processor::TOKEN_URL, "a\u{FFFD}" );
+		yield 'NUL in a string' => array( "\"a\x00b\"", WP_CSS_Token_Processor::TOKEN_STRING, "a\u{FFFD}b" );
+		yield 'NUL in a name' => array( "a\x00b", WP_CSS_Token_Processor::TOKEN_IDENT, "a\u{FFFD}b" );
+		yield 'NUL after trailing whitespace' => array( "url(a \x00)", WP_CSS_Token_Processor::TOKEN_BAD_URL, null );
+		yield 'NUL after a forbidden control' => array( "url(a\x01\x00b)", WP_CSS_Token_Processor::TOKEN_BAD_URL, null );
+
+		foreach ( array( "\t", "\n", "\r", "\f", "\r\n" ) as $whitespace ) {
+			yield 'internal whitespace ' . bin2hex( $whitespace ) => array( "url(a{$whitespace}b)", WP_CSS_Token_Processor::TOKEN_BAD_URL, null );
+		}
+
+		foreach ( array_merge( range( 0x01, 0x08 ), array( 0x0B ), range( 0x0E, 0x1F ), array( 0x7F ) ) as $byte ) {
+			yield 'forbidden control ' . dechex( $byte ) => array( 'url(a' . chr( $byte ) . 'b)', WP_CSS_Token_Processor::TOKEN_BAD_URL, null );
+		}
 	}
 
 	/**
@@ -162,7 +214,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $processor->get_token_type() );
-		$this->assertSame( 'abc', $processor->get_token_value() );
+		$this->assertSame( 'abc', $processor->get_token()->get_value() );
 	}
 
 	/**
@@ -189,7 +241,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $processor->get_token_type() );
-		$this->assertSame( "abc\u{FFFD}", $processor->get_token_value() );
+		$this->assertSame( "abc\u{FFFD}", $processor->get_token()->get_value() );
 	}
 
 	/**
@@ -202,36 +254,36 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_BAD_STRING, $processor->get_token_type() );
-		$this->assertNull( $processor->get_token_value() );
+		$this->assertNull( $processor->get_token()->get_value() );
 	}
 
 	/**
-	 * Tests that is_token_terminated() reports whether the last token ended at its closing delimiter.
+	 * Tests whether the last token is complete.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_is_token_terminated
+	 * @dataProvider data_is_complete_token
 	 */
-	public function test_is_token_terminated( string $css, string $expected_type, bool $expected ): void {
+	public function test_is_complete_token( string $css, string $expected_type, bool $expected ): void {
 		$processor = WP_CSS_Token_Processor::create( $css );
 
-		$this->assertFalse( $processor->is_token_terminated(), 'Before the first token there is nothing to report.' );
+		$this->assertNull( $processor->get_token(), 'Before the first token there is nothing to report.' );
 
 		$type = null;
 		while ( $processor->next_token() ) {
-			$type       = $processor->get_token_type();
-			$terminated = $processor->is_token_terminated();
+			$type     = $processor->get_token_type();
+			$complete = $processor->get_token()->is_complete_token();
 		}
 
 		$this->assertSame( $expected_type, $type, 'The last token type did not match.' );
-		$this->assertSame( $expected, $terminated, 'The last token termination flag did not match.' );
+		$this->assertSame( $expected, $complete, 'The last token completeness did not match.' );
 	}
 
 	/**
-	 * Data provider for test_is_token_terminated().
+	 * Data provider for test_is_complete_token().
 	 *
 	 * @return array[]
 	 */
-	public static function data_is_token_terminated(): array {
+	public static function data_is_complete_token(): array {
 		return array(
 			'comment terminated'                 => array( '/* a */', WP_CSS_Token_Processor::TOKEN_COMMENT, true ),
 			'comment empty terminated'           => array( '/**/', WP_CSS_Token_Processor::TOKEN_COMMENT, true ),
@@ -255,30 +307,30 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 			'bad url terminated'                 => array( 'url(a b)', WP_CSS_Token_Processor::TOKEN_BAD_URL, true ),
 			'bad url unterminated'               => array( 'url(a b', WP_CSS_Token_Processor::TOKEN_BAD_URL, false ),
 			'ident at end of input'              => array( 'color: red', WP_CSS_Token_Processor::TOKEN_IDENT, true ),
-			'ident backslash at end of input'    => array( 'abc\\', WP_CSS_Token_Processor::TOKEN_IDENT, true ),
+			'ident backslash at end of input'    => array( 'abc\\', WP_CSS_Token_Processor::TOKEN_IDENT, false ),
 			'function at end of input'           => array( 'calc(', WP_CSS_Token_Processor::TOKEN_FUNCTION, true ),
 		);
 	}
 
 	/**
-	 * Tests that is_token_terminated() is reset for the token after an unterminated one.
+	 * Tests that a bad string ending at a newline and the following tokens are complete.
 	 *
 	 * @ticket 65738
 	 */
-	public function test_is_token_terminated_resets_between_tokens(): void {
+	public function test_complete_tokens_after_bad_string(): void {
 		$processor = WP_CSS_Token_Processor::create( "'a\nb" );
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_BAD_STRING, $processor->get_token_type() );
-		$this->assertTrue( $processor->is_token_terminated() );
+		$this->assertTrue( $processor->get_token()->is_complete_token() );
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_WHITESPACE, $processor->get_token_type() );
-		$this->assertTrue( $processor->is_token_terminated() );
+		$this->assertTrue( $processor->get_token()->is_complete_token() );
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $processor->get_token_type() );
-		$this->assertTrue( $processor->is_token_terminated() );
+		$this->assertTrue( $processor->get_token()->is_complete_token() );
 	}
 
 	/**
@@ -293,12 +345,12 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 		foreach ( $expected_tokens as $expected_token ) {
 			$this->assertTrue( $processor->next_token() );
 			$this->assertSame( $expected_token['type'], $processor->get_token_type() );
-			$this->assertSame( $expected_token['raw'], $processor->get_unnormalized_token() );
-			$this->assertSame( $expected_token['type_flag'], $processor->get_token_type_flag() );
+			$this->assertSame( $expected_token['raw'], substr( $css, $processor->get_token_start(), $processor->get_token_length() ) );
+			$this->assertSame( $expected_token['type_flag'], $processor->get_token()->get_flag() );
 		}
 
 		$this->assertFalse( $processor->next_token() );
-		$this->assertNull( $processor->get_token_type_flag() );
+		$this->assertNull( $processor->get_token() );
 	}
 
 	/**
@@ -400,7 +452,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 		$processor = WP_CSS_Token_Processor::create( $css );
 
 		$this->assertTrue( $processor->next_token() );
-		$this->assertSame( $expected_type, $processor->get_token_type_flag() );
+		$this->assertSame( $expected_type, $processor->get_token()->get_flag() );
 	}
 
 	/**
@@ -444,21 +496,18 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 		$expected = array(
 			// .class�name (0xF1 replaced with U+FFFD).
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => "class\xF1name",
-				'normalized' => 'class�name',
-				'value'      => 'class�name',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => "class\xF1name",
+				'value' => 'class�name',
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value', 'unit' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value', 'unit' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -478,8 +527,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -499,8 +547,7 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -510,21 +557,18 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$expected = array(
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => "test\xE2\x80name",
-				'normalized' => 'test�name',
-				'value'      => 'test�name',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => "test\xE2\x80name",
+				'value' => 'test�name',
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -535,21 +579,18 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 
 		$expected = array(
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => "test\xE2\xE2name",
-				'normalized' => 'test��name',
-				'value'      => 'test��name',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => "test\xE2\xE2name",
+				'value' => 'test��name',
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -662,8 +703,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -744,8 +784,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -822,8 +861,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -920,8 +958,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1058,8 +1095,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1124,8 +1160,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1210,8 +1245,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1300,8 +1334,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1434,8 +1467,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1500,8 +1532,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1590,8 +1621,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1676,8 +1706,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1750,8 +1779,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1832,8 +1860,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1906,8 +1933,7 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
@@ -1980,13 +2006,12 @@ CSS;
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw' ) );
 		$this->assertSame( $actual_tokens, $expected );
 	}
 
 	/**
-	 * Tests that get_normalized_token() applies CSS normalization.
+	 * Tests that token values are decoded and normalized.
 	 *
 	 * Uses a comprehensive CSS selector with rules that includes:
 	 * - CSS escapes in class names and IDs
@@ -1996,7 +2021,7 @@ CSS;
 	 * - Null bytes in identifiers
 	 * - Mixed line endings (\r\n, \r, \f) that need normalization
 	 */
-	public function test_get_normalized_token_applies_normalization(): void {
+	public function test_token_values_are_decoded_and_normalized(): void {
 		// Comprehensive CSS with normalization requirements.
 		$css = "/* Comment\r\nwith\flines */\r\n" .
 				".c\\6c ass.n\\61 me\r#id\\@value\r\n{\r\n" .
@@ -2007,281 +2032,249 @@ CSS;
 		$expected = array(
 			// Comment with \r\n and \f.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COMMENT,
-				'raw'        => "/* Comment\r\nwith\flines */",
-				'normalized' => "/* Comment\nwith\nlines */",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COMMENT,
+				'raw'   => "/* Comment\r\nwith\flines */",
+				'value' => " Comment\nwith\nlines ",
 			),
 			// Whitespace with \r\n.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r\n",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r\n",
+				'value' => null,
 			),
 			// Class selector delimiter.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			// Class name with escape (\6c = 'l'), space gets consumed by escape.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'c\\6c ass',
-				'normalized' => 'class', // Escapes decoded.
-				'value'      => 'class', // Decoded: \6c → l, space consumed.
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'c\\6c ass',
+				'value' => 'class', // Decoded: \6c → l, space consumed.
 			),
 			// Delimiter.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			// Identifier with escape (\61 = 'a'), space gets consumed.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'n\\61 me',
-				'normalized' => 'name', // Escapes decoded.
-				'value'      => 'name', // Decoded: \61 → a, space consumed.
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'n\\61 me',
+				'value' => 'name', // Decoded: \61 → a, space consumed.
 			),
 			// Whitespace with \r.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r",
+				'value' => null,
 			),
 			// ID selector with escape.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_HASH,
-				'raw'        => '#id\\@value',
-				'normalized' => '#id@value', // Escapes decoded.
-				'value'      => 'id@value', // Decoded value.
+				'type'  => WP_CSS_Token_Processor::TOKEN_HASH,
+				'raw'   => '#id\\@value',
+				'value' => 'id@value', // Decoded value.
 			),
 			// Whitespace with \r\n.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r\n",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r\n",
+				'value' => null,
 			),
 			// Opening brace.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
-				'raw'        => '{',
-				'normalized' => '{',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
+				'raw'   => '{',
+				'value' => null,
 			),
 			// Whitespace with \r\n and tab (consumed together).
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r\n\t",
-				'normalized' => "\n\t",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r\n\t",
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'background',
-				'normalized' => 'background',
-				'value'      => 'background',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'background',
+				'value' => 'background',
 			),
 			// Colon.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			// Whitespace with \f.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\f",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\f",
+				'value' => null,
 			),
 			// URL token with escapes (entire url(...) is one token).
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_URL,
-				'raw'        => 'url(path\\2f to\\2f image.png)',
-				'normalized' => 'url(path/to/image.png)', // Escapes decoded.
-				'value'      => 'path/to/image.png', // Decoded: \2f → /, spaces consumed.
+				'type'  => WP_CSS_Token_Processor::TOKEN_URL,
+				'raw'   => 'url(path\\2f to\\2f image.png)',
+				'value' => 'path/to/image.png', // Decoded: \2f → /, spaces consumed.
 			),
 			// Semicolon.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			// Whitespace with \r\n and tab (consumed together).
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r\n\t",
-				'normalized' => "\n\t",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r\n\t",
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'content',
-				'normalized' => 'content',
-				'value'      => 'content',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'content',
+				'value' => 'content',
 			),
 			// Colon.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			// Whitespace with \r.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r",
+				'value' => null,
 			),
 			// String with escape (\A = newline, space consumed).
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_STRING,
-				'raw'        => '"text\\A string"',
-				'normalized' => "\"text\nstring\"", // Escapes decoded, quotes preserved.
-				'value'      => "text\nstring", // \A → \n, space consumed.
+				'type'  => WP_CSS_Token_Processor::TOKEN_STRING,
+				'raw'   => '"text\\A string"',
+				'value' => "text\nstring", // \A → \n, space consumed.
 			),
 			// Semicolon.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			// Whitespace with \r\n.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => "\r\n",
-				'normalized' => "\n",
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => "\r\n",
+				'value' => null,
 			),
 			// Closing brace.
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
-				'raw'        => '}',
-				'normalized' => '}',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
+				'raw'   => '}',
+				'value' => null,
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
+	}
+
+	/**
+	 * Tests that a comment value keeps its escapes.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_comment_value
+	 */
+	public function test_comment_value_keeps_escapes( string $css, string $expected ): void {
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_COMMENT, $processor->get_token_type() );
+
+		$this->assertSame( $expected, $processor->get_token()->get_value() );
+	}
+
+	/**
+	 * Data provider for test_comment_value_keeps_escapes().
+	 *
+	 * @return array[]
+	 */
+	public static function data_comment_value(): array {
+		return array(
+			'escape'                => array( '/* \\41 */', ' \\41 ' ),
+			'newlines preprocessed' => array( "/*\\41\r\n\f*/", "\\41\n\n" ),
+		);
 	}
 
 	public function test_dimension_token_value(): void {
 		$css           = '10px;15em;20%;30pt;40pc;50vw;';
 		$expected      = array(
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '10px',
-				'normalized' => '10px',
-				'value'      => '10',
-				'unit'       => 'px',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '10px',
+				'value' => '10',
+				'unit'  => 'px',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '15em',
-				'normalized' => '15em',
-				'value'      => '15',
-				'unit'       => 'em',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '15em',
+				'value' => '15',
+				'unit'  => 'em',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_PERCENTAGE,
-				'raw'        => '20%',
-				'normalized' => '20%',
-				'value'      => '20',
+				'type'  => WP_CSS_Token_Processor::TOKEN_PERCENTAGE,
+				'raw'   => '20%',
+				'value' => '20',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '30pt',
-				'normalized' => '30pt',
-				'value'      => '30',
-				'unit'       => 'pt',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '30pt',
+				'value' => '30',
+				'unit'  => 'pt',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '40pc',
-				'normalized' => '40pc',
-				'value'      => '40',
-				'unit'       => 'pc',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '40pc',
+				'value' => '40',
+				'unit'  => 'pc',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '50vw',
-				'normalized' => '50vw',
-				'value'      => '50',
-				'unit'       => 'vw',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '50vw',
+				'value' => '50',
+				'unit'  => 'vw',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 		);
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value', 'unit' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value', 'unit' ) );
 		$this->assertSame( $expected, $actual_tokens );
-	}
-
-	/**
-	 * Tests that create() validates encoding and only accepts UTF-8.
-	 */
-	public function test_create_validates_encoding(): void {
-		// UTF-8 encoding should work (default).
-		$processor = WP_CSS_Token_Processor::create( '.class { color: red; }' );
-		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $processor );
-
-		// UTF-8 encoding should work (explicit).
-		$processor = WP_CSS_Token_Processor::create( '.class { color: red; }', 'UTF-8' );
-		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $processor );
-
-		// Other encodings should return null.
-		$processor = WP_CSS_Token_Processor::create( '.class { color: red; }', 'ISO-8859-1' );
-		$this->assertNull( $processor );
-
-		$processor = WP_CSS_Token_Processor::create( '.class { color: red; }', 'Windows-1252' );
-		$this->assertNull( $processor );
 	}
 
 	/**
@@ -2323,318 +2316,268 @@ CSS;
 		$expected = array(
 			// @\6D edia -> @media
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_AT_KEYWORD,
-				'raw'        => '@\\6D edia',
-				'normalized' => '@media',
-				'value'      => 'media',
+				'type'  => WP_CSS_Token_Processor::TOKEN_AT_KEYWORD,
+				'raw'   => '@\\6D edia',
+				'value' => 'media',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// \73 creen -> screen
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => '\\73 creen',
-				'normalized' => 'screen',
-				'value'      => 'screen',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => '\\73 creen',
+				'value' => 'screen',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
-				'raw'        => '{',
-				'normalized' => '{',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
+				'raw'   => '{',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// Delimiter .
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DELIM,
-				'raw'        => '.',
-				'normalized' => '.',
-				'value'      => '.',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'   => '.',
+				'value' => '.',
 			),
 			// \63 l\61 ss\5F name -> class_name
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => '\\63 l\\61 ss\\5F name',
-				'normalized' => 'class_name',
-				'value'      => 'class_name',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => '\\63 l\\61 ss\\5F name',
+				'value' => 'class_name',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// #\69 d\5C 0test -> #id\0test (with encoded null byte)
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_HASH,
-				'raw'        => "#\\69 d\\5C 0test\x00",
-				'normalized' => "#id\\0test�",
+				'type'  => WP_CSS_Token_Processor::TOKEN_HASH,
+				'raw'   => "#\\69 d\\5C 0test\x00",
 				// Ensure the value is normalized.
-				'value'      => "id\\0test�",
+				'value' => "id\\0test�",
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
-				'raw'        => '{',
-				'normalized' => '{',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_LEFT_BRACE,
+				'raw'   => '{',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// c\6F lor -> color
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'c\\6F lor',
-				'normalized' => 'color',
-				'value'      => 'color',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'c\\6F lor',
+				'value' => 'color',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// r\65 d -> red
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'r\\65 d',
-				'normalized' => 'red',
-				'value'      => 'red',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'r\\65 d',
+				'value' => 'red',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// \21 important -> !important (single identifier with escaped !)
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => '\\21 important',
-				'normalized' => '!important',
-				'value'      => '!important',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => '\\21 important',
+				'value' => '!important',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// w\69 dth -> width
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'w\\69 dth',
-				'normalized' => 'width',
-				'value'      => 'width',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'w\\69 dth',
+				'value' => 'width',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// 10\70 x -> 10px (dimension with escaped unit)
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_DIMENSION,
-				'raw'        => '10\\70 x',
-				'normalized' => '10px',
-				'value'      => '10',
+				'type'  => WP_CSS_Token_Processor::TOKEN_DIMENSION,
+				'raw'   => '10\\70 x',
+				'value' => '10',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'background',
-				'normalized' => 'background',
-				'value'      => 'background',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'background',
+				'value' => 'background',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// \75 rl( -> url( (escaped function name)
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_FUNCTION,
-				'raw'        => '\\75 rl(',
-				'normalized' => 'url(',
-				'value'      => 'url',
+				'type'  => WP_CSS_Token_Processor::TOKEN_FUNCTION,
+				'raw'   => '\\75 rl(',
+				'value' => 'url',
 			),
 			// String with escapes: "p\61 th\2F img\2E png"
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_STRING,
-				'raw'        => '"p\\61 th\\2F img\\2E png"',
-				'normalized' => '"path/img.png"',
-				'value'      => 'path/img.png',
+				'type'  => WP_CSS_Token_Processor::TOKEN_STRING,
+				'raw'   => '"p\\61 th\\2F img\\2E png"',
+				'value' => 'path/img.png',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN,
-				'raw'        => ')',
-				'normalized' => ')',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN,
+				'raw'   => ')',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'content',
-				'normalized' => 'content',
-				'value'      => 'content',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'content',
+				'value' => 'content',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// String with escaped backslashes: "\5C \5C " -> "\\"
 			// Each \5C sequence (with trailing space consumed) becomes one backslash
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_STRING,
-				'raw'        => '"\\5C \\5C "',
-				'normalized' => '"\\\\"',
-				'value'      => '\\\\',  // Two backslashes total
+				'type'  => WP_CSS_Token_Processor::TOKEN_STRING,
+				'raw'   => '"\\5C \\5C "',
+				'value' => '\\\\',  // Two backslashes total
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => 'font-family',
-				'normalized' => 'font-family',
-				'value'      => 'font-family',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => 'font-family',
+				'value' => 'font-family',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_COLON,
-				'raw'        => ':',
-				'normalized' => ':',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_COLON,
+				'raw'   => ':',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			// \22 Arial\22 -> "Arial" (escaped quotes make it an ident)
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_IDENT,
-				'raw'        => '\\22 Arial\\22 ',
-				'normalized' => '"Arial"',
-				'value'      => '"Arial"',
+				'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'   => '\\22 Arial\\22 ',
+				'value' => '"Arial"',
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
-				'raw'        => ';',
-				'normalized' => ';',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_SEMICOLON,
+				'raw'   => ';',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
-				'raw'        => ' ',
-				'normalized' => ' ',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_WHITESPACE,
+				'raw'   => ' ',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
-				'raw'        => '}',
-				'normalized' => '}',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
+				'raw'   => '}',
+				'value' => null,
 			),
 			array(
-				'type'       => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
-				'raw'        => '}',
-				'normalized' => '}',
-				'value'      => null,
+				'type'  => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
+				'raw'   => '}',
+				'value' => null,
 			),
 		);
 
-		$processor     = WP_CSS_Token_Processor::create( $css );
-		$actual_tokens = $this->collect_tokens( $processor, array( 'type', 'raw', 'normalized', 'value' ) );
+		$actual_tokens = $this->collect_tokens( $css, array( 'type', 'raw', 'value' ) );
 		$this->assertSame( $expected, $actual_tokens );
 	}
 
@@ -2649,29 +2592,27 @@ CSS;
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_STRING, $processor->get_token_type() );
-		$this->assertSame( 'helloAworld', $processor->get_token_value() );
-		$this->assertSame( '"helloAworld"', $processor->get_normalized_token() );
+		$this->assertSame( 'helloAworld', $processor->get_token()->get_value() );
 	}
 
 	/**
 	 * Tests that decode_escape_at() consumes at most six hex digits.
 	 *
-	 * @see https://www.w3.org/TR/css-syntax-3/#consume-escaped-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#consume-escaped-code-point
 	 */
 	public function test_decode_escape_at_hex_limit_is_six_digits(): void {
 		$processor = WP_CSS_Token_Processor::create( '"\\0000411rest"' );
 
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_STRING, $processor->get_token_type() );
-		$this->assertSame( 'A1rest', $processor->get_token_value() );
+		$this->assertSame( 'A1rest', $processor->get_token()->get_value() );
 	}
 
 	/**
 	 * Test bounds check when consuming and ident start token.
 	 */
 	public function test_ident_start_codepoint_bounds_check(): void {
-		$processor       = WP_CSS_Token_Processor::create( '-' );
-		$actual_tokens   = $this->collect_tokens( $processor, array( 'type', 'raw' ) );
+		$actual_tokens   = $this->collect_tokens( '-', array( 'type', 'raw' ) );
 		$expected_tokens = array(
 			array(
 				'type' => WP_CSS_Token_Processor::TOKEN_DELIM,
@@ -2679,5 +2620,442 @@ CSS;
 			),
 		);
 		$this->assertSame( $expected_tokens, $actual_tokens );
+	}
+
+	/**
+	 * Tests that create() returns a processor positioned before the first token.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create
+	 */
+	public function test_create_returns_processor_before_first_token(): void {
+		$processor = WP_CSS_Token_Processor::create( 'a' );
+
+		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $processor );
+		$this->assertNull( $processor->get_token_type() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 0, $processor->get_token_start() );
+	}
+
+	/**
+	 * Tests that the constructor cannot be called from outside the class.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::__construct
+	 */
+	public function test_constructor_is_not_public(): void {
+		$this->expectException( Error::class );
+		$this->expectExceptionMessage( 'private' );
+
+		new WP_CSS_Token_Processor( 'a' );
+	}
+
+	/**
+	 * Collects the type, raw text, start and length of every remaining token.
+	 *
+	 * @param string                 $css       CSS the processor reads.
+	 * @param WP_CSS_Token_Processor $processor Processor to read.
+	 * @return array[] Token descriptions.
+	 */
+	private static function collect_range_tokens( string $css, WP_CSS_Token_Processor $processor ): array {
+		$tokens = array();
+		while ( $processor->next_token() ) {
+			$token    = $processor->get_token();
+			$tokens[] = array(
+				'type'   => $token->get_type(),
+				'raw'    => substr( $css, $token->get_start(), $token->get_length() ),
+				'start'  => $token->get_start(),
+				'length' => $token->get_length(),
+			);
+		}
+		return $tokens;
+	}
+
+	/**
+	 * Asserts that iteration ends and that tokens respect the byte bounds.
+	 *
+	 * Each token starts within the range and ends at or before the end of
+	 * the original string.
+	 *
+	 * @param string                      $css   CSS the processor reads.
+	 * @param WP_CSS_Token_Processor|null $range Processor from create_range_processor().
+	 * @param int                         $start Range start.
+	 * @param int                         $end   Range end.
+	 */
+	private function assert_range_ends_within_bounds( string $css, ?WP_CSS_Token_Processor $range, int $start, int $end ): void {
+		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $range );
+
+		$max_calls = strlen( $css ) - $start + 1;
+		$ended     = false;
+		for ( $calls = 0; $calls < $max_calls; $calls++ ) {
+			if ( ! $range->next_token() ) {
+				$ended = true;
+				break;
+			}
+
+			$token_start = $range->get_token_start();
+			$this->assertGreaterThanOrEqual( $start, $token_start, 'A token should not start before the range.' );
+			$this->assertLessThan( $end, $token_start, 'A token should start before the range end.' );
+			$this->assertLessThanOrEqual( strlen( $css ), $token_start + $range->get_token_length(), 'A token should end at or before the end of the string.' );
+		}
+
+		$this->assertTrue( $ended, "next_token() should return false within {$max_calls} calls." );
+	}
+
+	/**
+	 * Tests that token offsets in a range index the whole string.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_offsets_index_the_whole_string(): void {
+		$css       = 'color: red; width: 10px';
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$range     = $processor->create_range_processor( 7, 3 );
+
+		$this->assertTrue( $range->next_token() );
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $range->get_token_type() );
+		$this->assertSame( 7, $range->get_token_start() );
+		$this->assertSame( 3, $range->get_token_length() );
+		$this->assertSame( 7, $range->get_token()->get_start() );
+		$this->assertSame( 'red', $range->get_token()->get_value() );
+		$this->assertFalse( $range->next_token() );
+	}
+
+	/**
+	 * Tests that a range ending in `\` before a newline gives a delim token.
+	 *
+	 * In `--x: a\` followed by a newline, the range covers `a\`. The `\` is
+	 * followed by a newline in the string, so it is a delim token, as in the
+	 * whole string. Tokenized alone, `a\` is one ident token.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_backslash_before_newline_at_range_end(): void {
+		$css       = "--x: a\\\n;";
+		$processor = WP_CSS_Token_Processor::create( $css );
+
+		$expected = array(
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'    => 'a',
+				'start'  => 5,
+				'length' => 1,
+			),
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_DELIM,
+				'raw'    => '\\',
+				'start'  => 6,
+				'length' => 1,
+			),
+		);
+		$this->assertSame( $expected, self::collect_range_tokens( $css, $processor->create_range_processor( 5, 2 ) ) );
+
+		$alone = self::collect_range_tokens( 'a\\', WP_CSS_Token_Processor::create( 'a\\' ) );
+		$this->assertCount( 1, $alone, 'The bytes `a\\` tokenized alone should form one token.' );
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $alone[0]['type'] );
+	}
+
+	/**
+	 * Tests that next_token() returns false at a token that starts at the range end.
+	 *
+	 * The range covers `a` of `a b`; the whitespace token starts at the range end.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 * @covers ::next_token
+	 */
+	public function test_stops_at_token_starting_at_range_end(): void {
+		$processor = WP_CSS_Token_Processor::create( 'a b' );
+		$range     = $processor->create_range_processor( 0, 1 );
+
+		$this->assertTrue( $range->next_token() );
+		$this->assertSame( 0, $range->get_token_start() );
+		$this->assertSame( 1, $range->get_token_length() );
+		$this->assertFalse( $range->next_token() );
+		$this->assertNull( $range->get_token_type() );
+		$this->assertNull( $range->get_token() );
+		$this->assertFalse( $range->next_token(), 'next_token() should keep returning false after the range end.' );
+	}
+
+	/**
+	 * Tests that an empty range produces no tokens.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_empty_ranges
+	 *
+	 * @covers ::create_range_processor
+	 *
+	 * @param string $css   CSS to tokenize.
+	 * @param int    $start Start of the empty range.
+	 */
+	public function test_empty_range_produces_no_tokens( string $css, int $start ): void {
+		$range = WP_CSS_Token_Processor::create( $css )->create_range_processor( $start, 0 );
+
+		$this->assertInstanceOf( WP_CSS_Token_Processor::class, $range );
+		$this->assertFalse( $range->next_token() );
+		$this->assertNull( $range->get_token_type() );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array[]
+	 */
+	public static function data_empty_ranges(): array {
+		return array(
+			'Empty string'          => array( '', 0 ),
+			'Start of the string'   => array( 'a b', 0 ),
+			'Inside the string'     => array( 'a b', 1 ),
+			'At the end of string'  => array( 'a b', 3 ),
+			'Before a long comment' => array( 'a /* b */', 2 ),
+		);
+	}
+
+	/**
+	 * Tests that a range of a range uses offsets in the whole string.
+	 *
+	 * The outer range covers `b c d` of `a b c d e`; the inner range covers `c`.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_range_of_a_range(): void {
+		$css       = 'a b c d e';
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$outer     = $processor->create_range_processor( 2, 5 );
+		$inner     = $outer->create_range_processor( 4, 1 );
+
+		$expected = array(
+			array(
+				'type'   => WP_CSS_Token_Processor::TOKEN_IDENT,
+				'raw'    => 'c',
+				'start'  => 4,
+				'length' => 1,
+			),
+		);
+		$this->assertSame( $expected, self::collect_range_tokens( $css, $inner ) );
+
+		$this->assertSame(
+			array( 'b', ' ', 'c', ' ', 'd' ),
+			array_column( self::collect_range_tokens( $css, $outer ), 'raw' ),
+			'Creating an inner range should not move the outer range.'
+		);
+	}
+
+	/**
+	 * Tests that a range of a range may end where its outer range ends.
+	 *
+	 * Both ranges cover `"a` of `"abc" x`. Iteration must end and obey the
+	 * byte bounds when the range ends inside the string token.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_range_of_a_range_can_end_at_outer_end(): void {
+		$css   = '"abc" x';
+		$outer = WP_CSS_Token_Processor::create( $css )->create_range_processor( 0, 2 );
+		$inner = $outer->create_range_processor( 0, 2 );
+
+		$this->assert_range_ends_within_bounds( $css, $inner, 0, 2 );
+		$this->assert_range_ends_within_bounds( $css, $outer, 0, 2 );
+	}
+
+	/**
+	 * Tests that a range from an advanced processor matches one from a fresh processor.
+	 *
+	 * Creating the range does not move the processor that creates it.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::create_range_processor
+	 */
+	public function test_range_from_advanced_processor(): void {
+		$css       = 'color: red; width: 10px';
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$processor->next_token();
+		$processor->next_token();
+
+		$expected = self::collect_range_tokens( $css, WP_CSS_Token_Processor::create( $css )->create_range_processor( 12, 11 ) );
+		$this->assertNotEmpty( $expected );
+		$this->assertSame( $expected, self::collect_range_tokens( $css, $processor->create_range_processor( 12, 11 ) ) );
+
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_WHITESPACE, $processor->get_token_type() );
+		$this->assertSame( 6, $processor->get_token_start() );
+	}
+
+	/**
+	 * Reports whether a range of a string holds whole component values.
+	 *
+	 * The range starts and ends at token boundaries. A function or block
+	 * whose opener or matching closer is in the range must fit entirely
+	 * in the range. An unclosed function or block ends at the end of the string.
+	 *
+	 * @param array[] $all    Every token of the string, from collect_range_tokens().
+	 * @param int     $length Length of the string.
+	 * @param int     $start  Range start.
+	 * @param int     $end    Range end.
+	 * @return bool Whether the range holds whole component values.
+	 */
+	private static function holds_whole_component_values( array $all, int $length, int $start, int $end ): bool {
+		$starts = array_column( $all, 'start' );
+		if ( ( ! in_array( $start, $starts, true ) && $length !== $start ) || ( ! in_array( $end, $starts, true ) && $length !== $end ) ) {
+			return false;
+		}
+
+		$closers = array(
+			WP_CSS_Token_Processor::TOKEN_FUNCTION     => WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN,
+			WP_CSS_Token_Processor::TOKEN_LEFT_PAREN   => WP_CSS_Token_Processor::TOKEN_RIGHT_PAREN,
+			WP_CSS_Token_Processor::TOKEN_LEFT_BRACKET => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACKET,
+			WP_CSS_Token_Processor::TOKEN_LEFT_BRACE   => WP_CSS_Token_Processor::TOKEN_RIGHT_BRACE,
+		);
+
+		// Map each opener to the end of its value and each matched closer to its opener.
+		$ends_at   = array();
+		$starts_at = array();
+		$open      = array();
+		foreach ( $all as $token ) {
+			if ( isset( $closers[ $token['type'] ] ) ) {
+				$open[] = $token;
+			} elseif ( array() !== $open && $closers[ end( $open )['type'] ] === $token['type'] ) {
+				$opener                       = array_pop( $open );
+				$ends_at[ $opener['start'] ]  = $token['start'] + $token['length'];
+				$starts_at[ $token['start'] ] = $opener['start'];
+			}
+		}
+		foreach ( $open as $opener ) {
+			$ends_at[ $opener['start'] ] = $length;
+		}
+
+		foreach ( $all as $token ) {
+			if ( $token['start'] < $start || $token['start'] >= $end ) {
+				continue;
+			}
+			if ( isset( $ends_at[ $token['start'] ] ) && $ends_at[ $token['start'] ] > $end ) {
+				return false;
+			}
+			if ( isset( $starts_at[ $token['start'] ] ) && $starts_at[ $token['start'] ] < $start ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Tests tokenization of every byte range in the original string.
+	 *
+	 * A range of whole component values returns the tokens that start there
+	 * when the whole string is tokenized. For other ranges, assert that
+	 * iteration ends and that tokens respect the byte bounds.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_css_for_ranges
+	 *
+	 * @covers ::create_range_processor
+	 *
+	 * @param string $css CSS to tokenize.
+	 */
+	public function test_range_matches_whole_string_tokens( string $css ): void {
+		$all       = self::collect_range_tokens( $css, WP_CSS_Token_Processor::create( $css ) );
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$length    = strlen( $css );
+		for ( $start = 0; $start <= $length; $start++ ) {
+			for ( $end = $start; $end <= $length; $end++ ) {
+				$range = $processor->create_range_processor( $start, $end - $start );
+
+				if ( ! self::holds_whole_component_values( $all, $length, $start, $end ) ) {
+					$this->assert_range_ends_within_bounds( $css, $range, $start, $end );
+					continue;
+				}
+
+				$expected = array();
+				foreach ( $all as $token ) {
+					if ( $token['start'] >= $start && $token['start'] < $end ) {
+						$expected[] = $token;
+					}
+				}
+
+				$this->assertSame(
+					$expected,
+					self::collect_range_tokens( $css, $range ),
+					"Range from byte {$start} to byte {$end} of " . var_export( $css, true ) . ' should produce the tokens that start in it.'
+				);
+			}
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array[]
+	 */
+	public static function data_css_for_ranges(): array {
+		return array(
+			'Declarations'                  => array( 'color: red; width: calc(1px + 2px)' ),
+			'Backslash before a newline'    => array( "--x: a\\\n; b: c\\" ),
+			'Backslash before CR LF'        => array( "a\\\r\nb \\\r c\r\n" ),
+			'Backslash before a form feed'  => array( "a\\\fb \\\f" ),
+			'String with a semicolon'       => array( '"a;b" c' ),
+			'Strings and comments'          => array( "a: 'x;y' /* z */ \"w" ),
+			'URL and bad URL'               => array( 'a: url( b.png ) url(c d) e' ),
+			'Escapes and numbers'           => array( '\\66 oo #\\31 a 1\\70 x -1.5e3% --y' ),
+			'Non-ASCII and invalid UTF-8'   => array( "ü \xFF \xE2\x82 é" ),
+			'CDO and CDC'                   => array( '<!-- a --> b' ),
+			'Unterminated comment at end'   => array( 'a /* b' ),
+			'Whitespace run across the end' => array( "a \t\n b" ),
+		);
+	}
+
+	/**
+	 * Tests that a range outside the processor's range is rejected.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_bad_ranges
+	 *
+	 * @covers ::create_range_processor
+	 *
+	 * @expectedIncorrectUsage WP_CSS_Token_Processor::create_range_processor
+	 *
+	 * @param int[]|null $outer Start and length of a first range, or null for the whole string.
+	 * @param int        $start Start of the requested range.
+	 * @param int        $length Length of the requested range.
+	 */
+	public function test_rejects_range_outside_processor_range( ?array $outer, int $start, int $length ): void {
+		$processor = WP_CSS_Token_Processor::create( 'a b c d e' );
+		if ( null !== $outer ) {
+			$processor = $processor->create_range_processor( $outer[0], $outer[1] );
+		}
+
+		$this->assertNull( $processor->create_range_processor( $start, $length ) );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * The string is `a b c d e`, 9 bytes long.
+	 *
+	 * @return array[]
+	 */
+	public static function data_bad_ranges(): array {
+		return array(
+			'Negative start'                    => array( null, -1, 1 ),
+			'Negative length'                   => array( null, 2, -1 ),
+			'Start past the end of the string'  => array( null, 10, 0 ),
+			'End past the end of the string'    => array( null, 8, 2 ),
+			'Length near PHP_INT_MAX'           => array( null, 2, PHP_INT_MAX ),
+			'Start before the outer range'      => array( array( 2, 5 ), 0, 3 ),
+			'End past the outer range'          => array( array( 2, 5 ), 6, 2 ),
+			'Start past the end of outer range' => array( array( 2, 5 ), 8, 0 ),
+		);
 	}
 }

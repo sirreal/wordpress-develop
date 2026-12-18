@@ -46,6 +46,12 @@ body.js .theme-browser.search-loading {
 	position: absolute;
 	right: 0;
 	top: 0;
+	/*
+	 * The message is a band pinned to the card's edges, not a box of its own.
+	 * The card already clips it to the card's own corner radius, so a radius
+	 * here would only pull the band away from that corner.
+	 */
+	border-radius: 0;
 }
 
 /**
@@ -502,7 +508,8 @@ body.js .theme-browser.search-loading {
 .theme-overlay .theme-header .right:focus,
 .theme-overlay .theme-header .left:focus {
 	box-shadow: none;
-	outline: none;
+	/* Only visible in Windows High Contrast mode */
+	outline: 2px solid transparent;
 }
 
 .theme-overlay .theme-header .left.disabled,
@@ -1895,8 +1902,8 @@ body.full-overlay-active {
 .theme-install-overlay iframe {
 	height: 100%;
 	width: 100%;
-	z-index: 20;
 	transition: opacity 0.3s;
+	isolation: isolate; /* Creates a new stacking context to make the iframe sit on top of the spinner. */
 }
 
 #customize-controls {
@@ -1998,7 +2005,6 @@ body.full-overlay-active {
 
 .theme-install-overlay .wp-full-overlay-main {
 	position: absolute;
-	z-index: 0;
 	background-color: #f0f0f1;
 }
 
@@ -2017,7 +2023,6 @@ body.full-overlay-active {
 	position: absolute;
 	left: 50%;
 	top: 50%;
-	z-index: -1;
 	margin: -10px 0 0 -10px;
 	transform: translateZ(0);
 	background: transparent url(../images/spinner.gif) no-repeat center center;
