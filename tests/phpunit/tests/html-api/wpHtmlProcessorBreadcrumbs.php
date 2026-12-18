@@ -175,18 +175,18 @@ class Tests_HtmlApi_WpHtmlProcessorBreadcrumbs extends WP_UnitTestCase {
 	public function test_nested_anchor_breadcrumbs( $html, $breadcrumbs ) {
 		$processor = WP_HTML_Processor::create_fragment( $html );
 
-		while ( $processor->next_token() && null === $processor->get_attribute( 'supported' ) ) {
+		while ( $processor->next_token() && null === $processor->get_attribute( 'before' ) ) {
 			continue;
 		}
 
 		$this->assertNull( $processor->get_last_error() );
-		$this->assertTrue( $processor->get_attribute( 'supported' ) );
+		$this->assertTrue( $processor->get_attribute( 'before' ) );
 
-		while ( $processor->next_tag( 'A' ) && null === $processor->get_attribute( 'unsupported' ) ) {
+		while ( $processor->next_tag( 'A' ) && null === $processor->get_attribute( 'target' ) ) {
 			continue;
 		}
 
-		$this->assertTrue( $processor->get_attribute( 'unsupported' ) );
+		$this->assertTrue( $processor->get_attribute( 'target' ) );
 		$this->assertSame( $breadcrumbs, $processor->get_breadcrumbs() );
 		$this->assertFalse( $processor->next_tag( 'A' ) );
 		$this->assertNull( $processor->get_last_error() );
@@ -200,12 +200,12 @@ class Tests_HtmlApi_WpHtmlProcessorBreadcrumbs extends WP_UnitTestCase {
 	public static function data_nested_anchors() {
 		return array(
 			'A with formatting following unclosed A' => array(
-				'<a><strong>Click <span supported><a unsupported><big>Here</big></a></strong></a>',
+				'<a><strong>Click <span before><a target><big>Here</big></a></strong></a>',
 				array( 'HTML', 'BODY', 'STRONG', 'A' ),
 			),
 
 			'A after unclosed A inside DIV'          => array(
-				'<a><div supported><a unsupported></div></a>',
+				'<a><div before><a target></div></a>',
 				array( 'HTML', 'BODY', 'DIV', 'A' ),
 			),
 		);

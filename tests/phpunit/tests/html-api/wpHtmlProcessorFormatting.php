@@ -40,6 +40,10 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 				'<b>A<object><p><i>B</p></b>C</object>D',
 				'<b>A<object><p><i>B</i></p><i>C</i></object>D</b>',
 			),
+			'An evicted B cannot adopt a DIV'              => array(
+				'<b><b><b><b>1</b></b></b><div>2</b>3',
+				'<b><b><b><b>1</b></b></b><div>23</div></b>',
+			),
 			'An evicted B still closes under the any other end tag rule' => array(
 				'<b><b><b><b>1</b></b></b><span>2</b>3',
 				'<b><b><b><b>1</b></b></b><span>2</span></b>3',
@@ -63,6 +67,14 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 			'The eighth adoption leaves the replacement B open' => array(
 				'<b>A' . str_repeat( '<div>', 8 ) . 'B</b>C',
 				'<b>A</b>' . str_repeat( '<div><b></b>', 7 ) . '<div><b>BC</b>' . str_repeat( '</div>', 8 ),
+			),
+			'Reconstructed anchor around SVG DESC'         => array(
+				'<p><a>1<p><svg><desc><a>2</a>3',
+				'<p><a>1</a></p><p><a><svg><desc><a>2</a>3</desc></svg></a></p>',
+			),
+			'Reconstructed anchor around SELECT'           => array(
+				'<p><a>1<p><select><a>2</a>3</select>4',
+				'<p><a>1</a></p><p><a><select><a>2</a>3</select></a>4</p>',
 			),
 			'Nested anchor across an SVG integration point' => array(
 				'<a><svg><foreignObject><a>inner</a></foreignObject></svg>outer</a>',

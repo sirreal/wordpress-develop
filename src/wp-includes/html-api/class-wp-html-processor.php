@@ -859,7 +859,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			return false;
 		}
 
-		// An ignored end tag can leave the event queue empty.
+		// An ignored token or a stack rearrangement can leave the event queue empty.
 		while ( empty( $this->element_queue ) ) {
 			if ( ! $this->step() ) {
 				if ( isset( $this->last_error ) ) {
@@ -3489,7 +3489,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 
 			if ( self::is_special( $node ) ) {
-				// Ignore this token without consuming the next one.
+				// Parse error. Ignore the token.
 				return true;
 			}
 		}
@@ -6225,8 +6225,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 6.4.0
 	 * @ignore
 	 *
-	 * @throws WP_HTML_Unsupported_Exception When encountering unsupported HTML input.
-	 *
 	 * @link https://html.spec.whatwg.org/#adoption-agency-algorithm
 	 */
 	private function run_adoption_agency_algorithm(): void {
@@ -6354,7 +6352,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 *
 	 * For <b><i><p>x</b>, the P moves out of the B and I. A new I contains
 	 * the P, and a new B contains its children. A later move of the same P
-	 * wraps those children outside the first B.
+	 * puts the new formatting element around that B.
 	 *
 	 * @since 7.3.0
 	 *
@@ -6386,7 +6384,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
-	 * Looks ahead before exposing a block that a formatting end tag can move.
+	 * Looks ahead before reporting a block that the adoption agency algorithm can move.
 	 *
 	 * The scan uses a separate parser cursor so callers can still edit source
 	 * tokens. Both cursors assign internal bookmarks in the same order, even
@@ -6395,7 +6393,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @since 7.3.0
 	 */
 	private function prepare_adoption_events(): void {
-		foreach ( $this->element_queue as $index => $event ) {
+		// Insert events in reverse order so earlier positions remain valid.
+		for ( $index = count( $this->element_queue ) - 1; $index >= 0; --$index ) {
+			$event = $this->element_queue[ $index ];
 			$block = $event->token;
 			if ( WP_HTML_Stack_Event::PUSH !== $event->operation || ! $this->expects_closer( $block ) || ! self::is_special( $block ) ) {
 				continue;
@@ -6419,7 +6419,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
-	 * Scans until no active formatting elements remain or parsing stops.
+	 * Scans until the list of active formatting elements is empty or parsing stops.
 	 *
 	 * @since 7.3.0
 	 */
