@@ -1705,6 +1705,46 @@ CSS;
 	}
 
 	/**
+	 * Tests the first ident-like token in each input.
+	 *
+	 * A function token preserves the case of the decoded name, including
+	 * `URL` in `URL("x")`. In `URL(x)`, the first token is a URL token with
+	 * the value `x`.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_ident_like_token_case
+	 *
+	 * @covers ::next_token
+	 * @covers ::get_token_type
+	 * @covers WP_CSS_Token::get_value
+	 */
+	public function test_ident_like_token_case( string $css, string $expected_type, string $expected_value ): void {
+		$processor = WP_CSS_Token_Processor::create( $css );
+
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( $expected_type, $processor->get_token_type() );
+		$this->assertSame( $expected_value, $processor->get_token()->get_value() );
+	}
+
+	/**
+	 * Data provider for test_ident_like_token_case().
+	 *
+	 * @return array[]
+	 */
+	public static function data_ident_like_token_case(): array {
+		return array(
+			'mixed case'           => array( 'rGb(1 2 3)', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'rGb' ),
+			'escaped uppercase'    => array( 'r\\47 b(1 2 3)', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'rGb' ),
+			'custom mixed case'    => array( '--Foo()', WP_CSS_Token_Processor::TOKEN_FUNCTION, '--Foo' ),
+			'custom lower case'    => array( '--foo()', WP_CSS_Token_Processor::TOKEN_FUNCTION, '--foo' ),
+			'quoted URL'           => array( 'URL("x")', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'URL' ),
+			'unquoted URL'         => array( 'URL(x)', WP_CSS_Token_Processor::TOKEN_URL, 'x' ),
+			'escaped quoted URL'   => array( 'u\\52 l("x")', WP_CSS_Token_Processor::TOKEN_FUNCTION, 'uRl' ),
+			'escaped unquoted URL' => array( 'u\\52 l(x)', WP_CSS_Token_Processor::TOKEN_URL, 'x' ),
+		);
+	}
+
+	/**
 	 * Tests tokenization of URL functions with various formats.
 	 */
 	public function test_url_formats(): void {
