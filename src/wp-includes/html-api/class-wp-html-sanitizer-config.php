@@ -123,7 +123,10 @@ final class WP_HTML_Sanitizer_Config {
 				}
 			}
 
-			if ( $data_attributes && 'attributes' === $field && null === $namespace_uri && str_starts_with( $item['name'], 'data-' ) ) {
+			// Only custom data attributes conflict with dataAttributes.
+			if ( $data_attributes && 'attributes' === $field && null === $namespace_uri &&
+				preg_match( '~\Adata-[^A-Z\x00\t\n\f\r /=>]+\z~', $item['name'] )
+			) {
 				throw new InvalidArgumentException( 'A data attribute cannot be listed when dataAttributes is true.' );
 			}
 

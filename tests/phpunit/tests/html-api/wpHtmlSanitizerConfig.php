@@ -24,6 +24,48 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Only custom data attributes duplicate the dataAttributes flag.
+	 */
+	public function test_data_attribute_name_validation(): void {
+		$namespaced = array(
+			'name'      => 'data-x',
+			'namespace' => 'urn:example',
+		);
+		$config     = array(
+			'attributes'     => array( 'data-', 'data-X', $namespaced ),
+			'dataAttributes' => true,
+			'elements'       => array(
+				array(
+					'name'       => 'p',
+					'attributes' => array( 'data-a b', 'data-a/b', 'data-a=b', 'data-a>b', "data-a\0b", "data-a\nb" ),
+				),
+			),
+		);
+
+		$html = '<p data-="a" data-x="b"></p>';
+		$this->assertSame( $html, WP_HTML_Sanitizer::sanitize( $html, $config ) );
+	}
+
+	/**
+	 * Local allow lists cannot repeat a custom data attribute covered by dataAttributes.
+	 */
+	public function test_duplicate_local_data_attribute(): void {
+		$config = array(
+			'attributes'     => array(),
+			'dataAttributes' => true,
+			'elements'       => array(
+				array(
+					'name'       => 'p',
+					'attributes' => array( 'data-x' ),
+				),
+			),
+		);
+
+		$this->expectException( InvalidArgumentException::class );
+		WP_HTML_Sanitizer::sanitize( '', $config );
+	}
+
+	/**
 	 * A local allow list extends the global allow list. Local removals take precedence.
 	 */
 	public function test_local_rules_with_global_allow_list(): void {
