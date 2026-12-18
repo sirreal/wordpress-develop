@@ -228,4 +228,19 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertTrue( $open->has_node_in_scope( $inner ) );
 		$this->assertFalse( $open->has_node_in_scope( $outer ) );
 	}
+
+	/**
+	 * @covers ::next_token
+	 * @covers ::get_breadcrumbs
+	 */
+	public function test_lookahead_respects_a_higher_bookmark_limit() {
+		$parser = new class( '', WP_HTML_Processor::CONSTRUCTOR_UNLOCK_CODE ) extends WP_HTML_Processor {
+			const MAX_BOOKMARKS = WP_HTML_Processor::MAX_BOOKMARKS + 10;
+		};
+
+		$html      = '<b>' . str_repeat( '<div>', WP_HTML_Processor::MAX_BOOKMARKS ) . '</b>';
+		$processor = $parser::create_fragment( $html );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV' ), $processor->get_breadcrumbs() );
+	}
 }
