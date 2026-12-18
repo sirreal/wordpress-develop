@@ -71,19 +71,17 @@ final class WP_HTML_Sanitizer {
 
 		$output     = '';
 		$namespaces = '';
-		$closers    = array();
-		$skip_depth = null;
+		$stack      = array();
 
 		while ( $processor->next_token() ) {
-			if ( null !== $skip_depth ) {
-				// The closing tag is the first token outside the removed subtree.
-				if ( $processor->get_current_depth() < $skip_depth ) {
-					$skip_depth = null;
-				}
+			// A null closer suppresses the subtree. An empty closer unwraps the element.
+			$suppressed = $stack && null === end( $stack )[2];
+			$token_type = $processor->get_token_type();
+			if ( $suppressed && '#tag' !== $token_type ) {
 				continue;
 			}
 
-			switch ( $processor->get_token_type() ) {
+			switch ( $token_type ) {
 				case '#tag':
 					break;
 
@@ -115,33 +113,36 @@ final class WP_HTML_Sanitizer {
 					continue 2;
 			}
 
+			$tag = $processor->get_tag();
+			$ns  = $processor->get_namespace();
 			if ( $processor->is_tag_closer() ) {
-				if ( ! $closers ) {
+				// The processor can close an ancestor while its descendants are still open.
+				$opener = array_pop( $stack );
+				if ( null === $opener || $tag !== $opener[0] || $ns !== $opener[1] ) {
 					return null;
 				}
-				$output .= array_pop( $closers );
+				$output .= $opener[2] ?? '';
 				continue;
 			}
 
-			$ns        = $processor->get_namespace();
 			$namespace = self::NAMESPACES[ $ns ];
 			$in_html   = 'html' === $ns;
-			$name      = $in_html ? strtolower( $processor->get_tag() ) : $processor->get_qualified_tag_name();
-			$action    = WP_HTML_Sanitizer_Policy::allows_element( $name, $namespace )
+			$name      = $in_html ? strtolower( $tag ) : $processor->get_qualified_tag_name();
+			$action    = ! $suppressed && WP_HTML_Sanitizer_Policy::allows_element( $name, $namespace )
 				? $rules->element_action( $name, $namespace )
 				: 'remove';
 
 			// A template's contents belong to a separate document fragment.
 			if ( 'remove' === $action || ( 'unwrap' === $action && $in_html && 'template' === $name ) ) {
 				if ( $processor->expects_closer() ) {
-					$skip_depth = $processor->get_current_depth();
+					$stack[] = array( $tag, $ns, null );
 				}
 				continue;
 			}
 
 			if ( 'unwrap' === $action ) {
 				if ( $processor->expects_closer() ) {
-					$closers[] = '';
+					$stack[] = array( $tag, $ns, '' );
 				} elseif ( $in_html ) {
 					$output .= self::escape( $processor->get_modifiable_text() );
 				}
@@ -162,10 +163,10 @@ final class WP_HTML_Sanitizer {
 			}
 
 			if ( $processor->expects_closer() ) {
-				$closers[] = "</{$name}>";
+				$stack[] = array( $tag, $ns, "</{$name}>" );
 			} elseif ( ! $in_html ) {
 				$output .= "</{$name}>";
-			} elseif ( ! WP_HTML_Processor::is_void( $processor->get_tag() ) ) {
+			} elseif ( ! WP_HTML_Processor::is_void( $tag ) ) {
 				$text = $processor->get_modifiable_text();
 				if ( 'textarea' === $name || 'title' === $name ) {
 					$text = self::escape( $text );
@@ -177,7 +178,7 @@ final class WP_HTML_Sanitizer {
 			}
 		}
 
-		if ( null !== $processor->get_last_error() || $processor->paused_at_incomplete_token() || $closers || null !== $skip_depth ) {
+		if ( null !== $processor->get_last_error() || $processor->paused_at_incomplete_token() || $stack ) {
 			return null;
 		}
 

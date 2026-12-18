@@ -47,6 +47,14 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<div>before<x><x>1</x><b>2</b></x><br>after</div>',
 				'<div>before<br>after</div>',
 			),
+			'siblings of removed subtree'   => array(
+				'<a><svg><desc>before<span><em></em><b>removed</b></span>after</desc></svg></a>',
+				'<svg><desc>beforeafter</desc></svg>',
+				array(
+					'replaceWithChildrenElements' => array( 'a' ),
+					'removeElements'              => array( 'span' ),
+				),
+			),
 			'discard void and atomic tags'  => array(
 				'<b>a<img>b<script>hidden</script>c</b>',
 				'<b>abc</b>',
@@ -189,6 +197,24 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'scripting-dependent parsing'  => array( '<noscript>x</noscript>', array() ),
 			'raw text markup'              => array( '<xmp><b></xmp>', array() ),
 			'unsafe element name'          => array( '<a"b>text</a"b>', array() ),
+			'unwrapped ancestor closes'    => array(
+				'<a>1<svg><desc><span><a>2</a>4</span>5</desc>6</svg>3',
+				array( 'replaceWithChildrenElements' => array( 'a' ) ),
+			),
+			'removed descendant is open'   => array(
+				'<a><svg><desc><span><a></a><b>removed</b></span></desc></svg>',
+				array(
+					'replaceWithChildrenElements' => array( 'a' ),
+					'removeElements'              => array( 'span' ),
+				),
+			),
+			'deeper descendant is open'    => array(
+				'<a><math><mi><span><em><a></a></em><b>removed</b></span></mi></math>',
+				array(
+					'replaceWithChildrenElements' => array( 'a' ),
+					'removeElements'              => array( 'span' ),
+				),
+			),
 			'implied element on reparse'   => array(
 				'<table><tr><td>x',
 				array( 'replaceWithChildrenElements' => array( 'tbody' ) ),
