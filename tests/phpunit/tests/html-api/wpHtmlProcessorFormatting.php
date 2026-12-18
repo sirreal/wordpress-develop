@@ -32,7 +32,7 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 				'<p><b title=x><i>A<p>B<p>C</i>D</b>E',
 				'<p><b title="x"><i>A</i></b></p><p><b title="x"><i>B</i></b></p><p><b title="x"><i>C</i>D</b>E</p>',
 			),
-			'Only the inner B is absent from the stack' => array(
+			'Only the inner B is absent from the stack'    => array(
 				'<b id=x><p><b id=y>A</p></b>B',
 				'<b id="x"><p><b id="y">A</b></p>B</b>',
 			),
@@ -64,11 +64,23 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 				'<b>A' . str_repeat( '<div>', 8 ) . 'B</b>C',
 				'<b>A</b>' . str_repeat( '<div><b></b>', 7 ) . '<div><b>BC</b>' . str_repeat( '</div>', 8 ),
 			),
-			'A second A start tag triggers adoption'    => array(
+			'Nested anchor across an SVG integration point' => array(
+				'<a><svg><foreignObject><a>inner</a></foreignObject></svg>outer</a>',
+				'<a><svg><foreignObject><a>inner</a></foreignObject></svg></a>outer',
+			),
+			'The adopted block moves out of an anchor removed from the stack' => array(
+				'<b><a><div><svg><foreignObject><a>x</a></foreignObject></svg>y</b>z',
+				'<b><a></a></b><div><b><svg><foreignObject><a>x</a></foreignObject></svg>y</b>z</div>',
+			),
+			'Nested anchor across a SELECT scope boundary' => array(
+				'<a><select><option>1<a>2</select>3',
+				'<a><select><option>1<a>2</a></option></select></a><a>3</a>',
+			),
+			'A second A start tag triggers adoption'       => array(
 				'<a href=x><i>A<div>B<a href=y>C</a>D',
 				'<a href="x"><i>A</i></a><i><div><a href="x">B</a><a href="y">C</a>D</div></i>',
 			),
-			'A second NOBR start tag triggers adoption' => array(
+			'A second NOBR start tag triggers adoption'    => array(
 				'<nobr><em>A<div>B<nobr>C</nobr>D',
 				'<nobr><em>A</em></nobr><em><div><nobr>B</nobr><nobr>C</nobr>D</div></em>',
 			),

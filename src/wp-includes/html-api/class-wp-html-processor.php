@@ -242,6 +242,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private $adoptions = array();
 
 	/**
+	 * Out-of-scope anchors that close after their open child, by child object ID.
+	 *
+	 * @since 7.3.0
+	 * @var array<int, WP_HTML_Stack_Event>
+	 */
+	private $deferred_anchors = array();
+
+	/**
 	 * Last internal bookmark checked for reparenting.
 	 *
 	 * @since 7.3.0
@@ -456,6 +464,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				$same_node             = isset( $this->state->current_token ) && $token->node_name === $this->state->current_token->node_name;
 				$provenance            = ( ! $same_node || $is_virtual ) ? 'virtual' : 'real';
 				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $provenance );
+
+				if ( $this->deferred_anchors ) {
+					$this->close_deferred_anchor( $token, $this->element_queue );
+				}
 
 				$adjusted_current_node = $this->get_adjusted_current_node();
 
@@ -2976,7 +2988,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 						case 'A':
 							$this->run_adoption_agency_algorithm();
 							$this->state->active_formatting_elements->remove_node( $item );
-							$this->state->stack_of_open_elements->remove_node( $item );
+
+							// Removing an out-of-scope A from the stack leaves its descendants inside it.
+							$open  = $this->state->stack_of_open_elements;
+							$index = array_search( $item, $open->stack, true );
+							if ( false !== $index ) {
+								$child = $open->stack[ $index + 1 ];
+								$this->deferred_anchors[ spl_object_id( $child ) ] = new WP_HTML_Stack_Event( new WP_HTML_Token( null, 'A', false ), WP_HTML_Stack_Event::POP, 'virtual' );
+								array_splice( $open->stack, $index, 1 );
+							}
 							break 2;
 					}
 				}
@@ -5694,6 +5714,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$this->current_element                          = null;
 			$this->element_queue                            = array();
 			$this->adoptions                                = array();
+			$this->deferred_anchors                         = array();
 			$this->scanned_through                          = 0;
 
 			/*
@@ -6298,7 +6319,28 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			if ( $this->is_looking_ahead ) {
 				array_pop( $removed );
 				$this->record_adoption( $block, $removed, $parents, $child );
+			} elseif ( $this->deferred_anchors ) {
+				// The scan has scheduled the virtual closers for the block and its ancestors.
+				foreach ( $removed as $node ) {
+					unset( $this->deferred_anchors[ spl_object_id( $node ) ] );
+				}
 			}
+		}
+	}
+
+	/**
+	 * Closes an anchor after its last child leaves the stack.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token         $child  Child leaving the stack.
+	 * @param WP_HTML_Stack_Event[] $events Events for this position in the tree.
+	 */
+	private function close_deferred_anchor( WP_HTML_Token $child, array &$events ): void {
+		$id = spl_object_id( $child );
+		if ( isset( $this->deferred_anchors[ $id ] ) ) {
+			$events[] = $this->deferred_anchors[ $id ];
+			unset( $this->deferred_anchors[ $id ] );
 		}
 	}
 
@@ -6325,10 +6367,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			);
 		}
 
+		$this->close_deferred_anchor( $block, $this->adoptions[ $key ]['before'] );
 		foreach ( array_reverse( $removed ) as $node ) {
 			$closer                              = new WP_HTML_Token( null, $node->node_name, false );
 			$closer->namespace                   = $node->namespace;
 			$this->adoptions[ $key ]['before'][] = new WP_HTML_Stack_Event( $closer, WP_HTML_Stack_Event::POP, 'virtual' );
+			$this->close_deferred_anchor( $node, $this->adoptions[ $key ]['before'] );
 		}
 		foreach ( $parents as $parent ) {
 			$this->adoptions[ $key ]['before'][] = new WP_HTML_Stack_Event( $parent, WP_HTML_Stack_Event::PUSH, 'virtual' );
