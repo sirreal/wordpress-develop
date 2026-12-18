@@ -381,11 +381,13 @@ Each seed checks, in order, stopping at the first failing class:
 The generator uses a structural HTML grammar with weighted profiles:
 
 - `balanced`
-- `full-document` (includes occasional frameset documents, quirks-mode
-  doctypes, and content after `</html>`)
+- `full-document` (includes occasional frameset documents, some with an
+  ignored RAWTEXT or RCDATA element, quirks-mode doctypes, and content after
+  `</html>`)
 - `body-fragment`
 - `tables`
-- `template`
+- `template` (some templates start with `<col>` and a RAWTEXT or RCDATA
+  element, which "in column group" ignores)
 - `select` (option/optgroup nesting, select-ending elements such as `input`,
   `textarea` and `button`, nested selects, select-in-table)
 - `foreign-content` (MathML/SVG integration points, HTML breakout tags,

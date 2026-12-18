@@ -242,6 +242,11 @@ class Generator {
 		if ( $this->rng->chance( 4 ) ) {
 			$this->mark_feature( 'frameset' );
 			$frames = '<frame src="a"><frame' . $this->attrs() . '><noframes>' . $this->terminal_text( true ) . '</noframes>';
+			if ( $this->rng->chance( 50 ) ) {
+				// FRAMESET ignores every RAWTEXT and RCDATA start tag except NOFRAMES.
+				$this->mark_feature( 'frameset-ignored-raw' );
+				$frames .= $this->raw_element();
+			}
 			return $doctype . '<html' . $attrs . '>' . $head . '<frameset' . $this->attrs() . '>' . $frames . ( $this->rng->chance( 70 ) ? '</frameset>' : '' ) . ( $this->rng->chance( 40 ) ? $body : '' );
 		}
 
@@ -369,7 +374,13 @@ class Generator {
 				return $this->raw_element();
 			case 'template':
 				$this->mark_feature( 'template' );
-				return '<template' . $this->attrs() . '>' . $this->nodes( $depth - 1, 'body' ) . ( $this->rng->chance( 80 ) ? '</template>' : '' );
+				$column_group = '';
+				if ( $this->rng->chance( 'template' === $this->profile ? 20 : 5 ) ) {
+					// A leading COL puts the template in "in column group", which ignores RAWTEXT and RCDATA start tags.
+					$this->mark_feature( 'template-column-group' );
+					$column_group = '<col' . $this->attrs() . '>' . $this->raw_element();
+				}
+				return '<template' . $this->attrs() . '>' . $column_group . $this->nodes( $depth - 1, 'body' ) . ( $this->rng->chance( 80 ) ? '</template>' : '' );
 			case 'table':
 				return $this->table( $depth - 1 );
 			case 'select':
