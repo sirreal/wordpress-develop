@@ -169,6 +169,7 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * Comment tokens are dropped. Each run of whitespace, including a run
 	 * broken by comments, is written as one space; a run is never removed.
+	 * After a `\` delim, the newline written with the delim is the run.
 	 *
 	 * Tokens are written from their decoded values. Identifiers, function
 	 * names, at-keywords, hash names, dimension units, strings and url values
@@ -179,6 +180,10 @@ final class WP_CSS_Token_Serializer {
 	 * > followed by a newline.
 	 * > (The tokenizer only ever emits such a token followed by a <whitespace-token>
 	 * > that starts with a newline.)
+	 *
+	 * The newline is written whether or not whitespace follows the delim, and
+	 * it reads back as a whitespace token, so whitespace after the delim adds no
+	 * space: `a\` LF `b` and `{\` LF are written `a\` LF `b` and `{\` LF `}`.
 	 *
 	 * > A <hash-token> with the "unrestricted" type flag may not need
 	 * > as much escaping as the same token with the "id" type flag.
@@ -280,7 +285,10 @@ final class WP_CSS_Token_Serializer {
 
 			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type ) {
 				if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $last ) {
-					$output          .= ' ';
+					// The newline written after a `\` delim is the whitespace.
+					if ( '\\' !== $last ) {
+						$output .= ' ';
+					}
 					$last             = WP_CSS_Token_Processor::TOKEN_WHITESPACE;
 					$before_last_text = $last_text;
 					$last_text        = ' ';
