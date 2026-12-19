@@ -56,6 +56,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 				'<b>first</b>',
 				'<table><tr><td><b>first</b><td>second</table>',
 			),
+			'Ignored token closes an SVG'        => array( '<div><svg><head></div>', 'SVG', 'x', '<div><svg>x<head></div>' ),
+			'Leading newline in PRE'             => array( '<pre>old</pre>', 'PRE', "\nX", "<pre>\nX</pre>" ),
+			'Ignored token closes a SELECT'      => array( '<select>x<select>after', 'SELECT', 'y', '<select>y<select>after' ),
 			'Implied table body'                 => array( '<table></table>', 'TABLE', '<tr><td>x</td></tr>', '<table><tr><td>x</td></tr></table>' ),
 		);
 	}
@@ -90,6 +93,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Close an ancestor link implicitly'          => array( '<a><span>x</span></a>', 'SPAN', '<a>new</a>' ),
 			'End a list item across a button'            => array( '<ul><li><button>x</button>after</li></ul>', 'BUTTON', '</li>' ),
 			'Remove a list item end tag across a button' => array( '<ul><li><button></li></button>after</li></ul>', 'BUTTON', 'x' ),
+			'List item end tag before the target'        => array( '<dl><dd><li><button></li><span>x</span>after</dd></dl>', 'SPAN', '<dt></dt>' ),
 			'Start a sibling cell'                       => array( '<table><tr><td>x</td></tr></table>', 'TD', '<td>new' ),
 			'Foster parent text before the table'        => array( '<table></table>', 'TABLE', 'new' ),
 			'Leave a nested element open'                => array( '<div>x</div>after', 'DIV', '<div>new' ),
@@ -97,6 +101,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Remove formatting from following text'      => array( '<div><b>x</div>after', 'DIV', 'new' ),
 			'Ignore a following form'                    => array( '<div>x</div><form></form>', 'DIV', '<form>' ),
 			'Allow a previously ignored form'            => array( '<div><form></div><form></form>', 'DIV', 'new' ),
+			'Out-of-scope form end tag before target'    => array( '<table><form></table></form><div>x</div><form>after</form>', 'DIV', '<form>new' ),
+			'Form end tag in SVG before target'          => array( '<form><svg><title></form></title></svg><div>x</div><form>after</form>', 'DIV', '<form>new' ),
+			'Form in template table before target'       => array( '<template><table><form></table></template><div>x</div><form>after</form>', 'DIV', '<form>new' ),
 			'Clear an out-of-scope form pointer'         => array(
 				'<form><table><tr><td>x</td></tr></table><form id=second></form>',
 				'TD',
@@ -107,6 +114,17 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Consume following markup in a comment'      => array( '<div>x</div><p>after</p>', 'DIV', '<!--' ),
 			'Consume the end tag in an attribute'        => array( '<div>x</div><p>after</p>', 'DIV', '<span title="' ),
 			'Incomplete original content'                => array( '<div><span title="', 'DIV', 'new' ),
+			'CDATA at an SVG integration point'          => array( '<div>x</div><p>after</p>', 'DIV', '<svg><title><![CDATA[x></title></svg>' ),
+			'CDATA in existing MathML'                   => array( '<div><math><mi><![CDATA[x></mi></math></div><p>after</p>', 'DIV', 'new' ),
+			'Change a newline after the target'          => array( "<p><svg><listing>\nX", 'P', '' ),
+			'CDATA before the target'                    => array( '<svg><desc><![CDATA[x></desc></svg><div>x</div><p>after</p>', 'DIV', 'new' ),
+			'Change the owner of a later input'          => array( '<div>x</div><input>', 'DIV', '<form>' ),
+			'Unsupported reconstruction after target'    => array( '<div><b><span>x</span></div>after', 'SPAN', '<b><b><b>y</b></b></b>' ),
+			'NOSCRIPT in replacement'                    => array( '<div>x</div>', 'DIV', '<noscript><p>y</p></noscript>' ),
+			'NOSCRIPT before the target'                 => array( '<noscript>x</noscript><div>x</div>', 'DIV', 'new' ),
+			'BODY end tag in fragment'                   => array( '<div>x</div>', 'DIV', '</body>' ),
+			'HTML end tag in fragment'                   => array( '<div>x</div>', 'DIV', '</html>' ),
+			'FRAMESET in fragment'                       => array( '<div>x</div>', 'DIV', '<frameset>' ),
 			'Leave the SVG namespace'                    => array( '<svg></svg>', 'SVG', '<p>new</p>' ),
 			'Update selected content outside the option' => array(
 				'<select><button><selectedcontent></selectedcontent></button><option selected>x</option></select>',
@@ -171,6 +189,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * Only an opening tag from the input can identify the element to edit.
+	 */
 	public function test_requires_an_opening_tag(): void {
 		$html      = '<div>x</div>';
 		$processor = WP_HTML_Processor::create_fragment( $html );
@@ -187,6 +208,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertSame( $html, $processor->get_updated_html() );
 	}
 
+	/**
+	 * Repeated edits preserve changes to the opening tag and allow traversal into the new children.
+	 */
 	public function test_continues_into_replacement_in_full_document(): void {
 		$processor = WP_HTML_Processor::create_full_parser( '<!doctype html><body><div></div><p>after</p></body>' );
 		$this->assertTrue( $processor->next_tag( 'DIV' ) );
@@ -203,6 +227,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * A rejected edit leaves earlier attribute changes and the current position intact.
+	 */
 	public function test_rejection_preserves_pending_edits_and_cursor(): void {
 		$processor = WP_HTML_Processor::create_fragment( '<div><span>old</span></div>' );
 		$this->assertTrue( $processor->next_tag( 'DIV' ) );
@@ -214,6 +241,37 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertSame( array( 'HTML', 'BODY', 'DIV', 'SPAN' ), $processor->get_breadcrumbs() );
 	}
 
+	/**
+	 * The input excludes any text a subclass appends for display.
+	 */
+	public function test_subclass_output_is_not_inserted_into_the_document(): void {
+		$processor = Tests_HtmlApi_Decorating_Processor::create_fragment( '<div>old</div>' );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertTrue( $processor->set_inner_html( 'new' ) );
+		$this->assertSame( '<div>new</div><!-- end -->', $processor->get_updated_html() );
+	}
+
+	/**
+	 * Seeking back from PRE must not cause an unrelated newline to be skipped.
+	 */
+	public function test_newline_in_replacement_after_seeking_back_from_pre(): void {
+		$processor = WP_HTML_Processor::create_fragment( "<div>abc</div><pre>\nX</pre>" );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertTrue( $processor->set_bookmark( 'target' ) );
+		$this->assertTrue( $processor->next_tag( 'PRE' ) );
+		$this->assertTrue( $processor->seek( 'target' ) );
+
+		// The newline in the new text starts at the former offset of the newline after PRE.
+		$this->assertTrue( $processor->set_inner_html( "<i>1234567</i>\nZ" ) );
+		$this->assertTrue( $processor->next_tag( 'I' ) );
+		$this->assertTrue( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( "\n", $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * Only bookmarks on removed tokens become invalid.
+	 */
 	public function test_releases_only_bookmarks_in_replaced_contents(): void {
 		$processor = WP_HTML_Processor::create_fragment( '<div><p>old</p></div><span id=after></span>' );
 		foreach ( array( 'DIV', 'P', 'SPAN' ) as $tag ) {
@@ -234,5 +292,14 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $processor->seek( 'DIV' ) );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( 'new', $processor->get_modifiable_text() );
+	}
+}
+
+/**
+ * Appends a comment to the output without changing the input document.
+ */
+class Tests_HtmlApi_Decorating_Processor extends WP_HTML_Processor {
+	public function get_updated_html(): string {
+		return parent::get_updated_html() . '<!-- end -->';
 	}
 }

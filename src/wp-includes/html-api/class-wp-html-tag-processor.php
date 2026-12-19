@@ -2771,6 +2771,11 @@ class WP_HTML_Tag_Processor {
 		// Flush out any pending updates to the document.
 		$this->get_updated_html();
 
+		// Replaying from the start must rediscover any newline following PRE or LISTING.
+		if ( 0 === $this->bookmarks[ $bookmark_name ]->start ) {
+			$this->skip_newline_at = null;
+		}
+
 		// Point this tag processor before the sought tag opener and consume it.
 		$this->bytes_already_parsed = $this->bookmarks[ $bookmark_name ]->start;
 		$this->parser_state         = self::STATE_READY;
