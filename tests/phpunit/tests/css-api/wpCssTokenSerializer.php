@@ -300,11 +300,71 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'dimension unit read as exponent'        => array( '1\\65 3', '1\\65 3' ),
 			'dimension unit read as signed exponent' => array( '1\\45 -3', '1\\45 -3' ),
 			'dimension unit e'                       => array( '1e', '1e' ),
-			'backslash delim keeps newline'          => array( "a\\\nb", "a\\\n b" ),
+			'backslash delim keeps newline'          => array( "a\\\nb", "a\\\nb" ),
 			'delim'                                  => array( '!', '!' ),
 			'DEL delim'                              => array( "a\x7Fb", "a\x7Fb" ),
 			'CDO and CDC'                            => array( '<!-- -->', '<!-- -->' ),
 			'punctuation'                            => array( 'a:b;c,d', 'a:b;c,d' ),
+		);
+	}
+
+	/**
+	 * Tests that the newline written after a `\` delim stands in for the whitespace after it.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_backslash_delim_whitespace
+	 *
+	 * @covers ::serialize
+	 */
+	public function test_backslash_delim_whitespace( string $css, string $expected ): void {
+		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( self::tokenize( $css ) ) );
+		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( self::tokenize( $expected ) ), 'Serialization must be idempotent.' );
+	}
+
+	/**
+	 * Tests that a `\` delim followed by whitespace is written the same with the whitespace removed.
+	 *
+	 * A caller that trims whitespace from the end of a value passes the tokens
+	 * without the whitespace after the `\`.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_backslash_delim_whitespace
+	 *
+	 * @covers ::serialize
+	 */
+	public function test_backslash_delim_without_trailing_whitespace( string $css, string $expected ): void {
+		$tokens = self::tokenize( $css );
+		while ( array() !== $tokens && in_array( end( $tokens )->get_type(), array( WP_CSS_Token_Processor::TOKEN_WHITESPACE, WP_CSS_Token_Processor::TOKEN_COMMENT ), true ) ) {
+			array_pop( $tokens );
+		}
+
+		$serialized = WP_CSS_Token_Serializer::serialize( $tokens );
+		$this->assertSame( $expected, $serialized );
+		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( self::tokenize( $expected ) ), 'Serialization must be idempotent.' );
+	}
+
+	/**
+	 * Data provider for test_backslash_delim_whitespace().
+	 *
+	 * @return array[]
+	 */
+	public static function data_backslash_delim_whitespace(): array {
+		return array(
+			'between idents'                 => array( "a\\\nb", "a\\\nb" ),
+			'at the end'                     => array( "a \\\n", "a \\\n" ),
+			'in a closed brace block'        => array( "{\\\n}", "{\\\n}" ),
+			'in a brace block closed at end' => array( "{\\\n", "{\\\n}" ),
+			'in a paren block closed at end' => array( "(\\\n", "(\\\n)" ),
+			'in a function closed at end'    => array( "f(\\\n", "f(\\\n)" ),
+			'before an unterminated comment' => array( "{\\\n/*c", "{\\\n}" ),
+			'before a space and a closer'    => array( "{\\\n }", "{\\\n}" ),
+			'CR'                             => array( "a\\\rb", "a\\\nb" ),
+			'form feed'                      => array( "a\\\fb", "a\\\nb" ),
+			'CRLF'                           => array( "a\\\r\nb", "a\\\nb" ),
+			'CR in a block closed at end'    => array( "{\\\r", "{\\\n}" ),
+			'whitespace run'                 => array( "a\\\n \t\n b", "a\\\nb" ),
+			'run broken by a comment'        => array( "a\\\n/**/ b", "a\\\nb" ),
+			'two delims'                     => array( "\\\n\\\n", "\\\n\\\n" ),
 		);
 	}
 
