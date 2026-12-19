@@ -2718,6 +2718,58 @@ class WP_HTML_Tag_Processor {
 	}
 
 	/**
+	 * Compares tokenizer state retained across calls to next_token().
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 *
+	 * @param WP_HTML_Tag_Processor $other Parser of the edited document.
+	 * @param int                   $delta Change in byte length before the unread suffix.
+	 * @return bool Whether both tokenizers will read the same suffix in the same context.
+	 */
+	protected function has_same_tokenizer_state( WP_HTML_Tag_Processor $other, int $delta ): bool {
+		return (
+			$this->parser_state === $other->parser_state &&
+			$this->bytes_already_parsed + $delta === $other->bytes_already_parsed &&
+			$this->parsing_namespace === $other->parsing_namespace &&
+			$this->compat_mode === $other->compat_mode &&
+			$this->inserts_special_atomic_elements === $other->inserts_special_atomic_elements &&
+			( $this->skip_newline_at === $this->bytes_already_parsed ) === ( $other->skip_newline_at === $other->bytes_already_parsed )
+		);
+	}
+
+	/**
+	 * Applies a verified inner HTML edit while paused on the start tag.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @access private
+	 *
+	 * @param string $updated Document with the replacement in place.
+	 * @param int    $start   Byte offset immediately after the start tag.
+	 * @param int    $end     Byte offset immediately after the removed contents.
+	 */
+	protected function apply_inner_html_update( string $updated, int $start, int $end ): void {
+		$delta = strlen( $updated ) - strlen( $this->html );
+
+		// After a backward seek only the current PRE or LISTING can suppress a newline.
+		if ( $this->skip_newline_at !== $start || ! in_array( $this->get_tag(), array( 'PRE', 'LISTING' ), true ) ) {
+			$this->skip_newline_at = null;
+		}
+
+		// A bookmark on the start tag ends before any inserted bytes, even for an empty element.
+		foreach ( $this->bookmarks as $name => $bookmark ) {
+			if ( $bookmark->start >= $end ) {
+				$bookmark->start += $delta;
+			} elseif ( $bookmark->start >= $start ) {
+				unset( $this->bookmarks[ $name ] );
+			}
+		}
+
+		$this->html = $updated;
+	}
+
+	/**
 	 * Checks whether a bookmark with the given name exists.
 	 *
 	 * @since 6.3.0
