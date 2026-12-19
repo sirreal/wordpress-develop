@@ -49,8 +49,11 @@ final class WP_HTML_Sanitizer {
 	 * Parsers without HTML processing instruction support interpret allowed
 	 * processing instructions as comments, even when comments are disabled.
 	 *
-	 * Configuration keys must be known fields. Use PHP lists for sequences,
+	 * Each call validates the supplied array. Use only known configuration fields,
 	 * associative arrays for dictionaries, strings for names and booleans for flags.
+	 * Sequences must be PHP lists with consecutive integer keys starting at zero.
+	 * Elements with the same namespace and local name count as duplicates even
+	 * when their attribute lists differ.
 	 *
 	 *     WP_HTML_Sanitizer::sanitize( '<p id="one">Hello</p>' );
 	 *     // '<p>Hello</p>'
@@ -62,9 +65,18 @@ final class WP_HTML_Sanitizer {
 	 *     // '<b>Hello</b>'
 	 *
 	 * The result requires a standards-compliant HTML parser. Parse it only as a
-	 * UTF-8 fragment in an HTML BODY in standards mode. The sanitizer rejects
-	 * foreign content inside HTML SELECT because older parsers handle it differently.
-	 * Discard the fragment on null. An empty string is a successful result.
+	 * UTF-8 fragment in an HTML BODY in standards mode. Never insert the result
+	 * into foreign content, SELECT, TABLE, an attribute or a raw text element.
+	 *
+	 * The sanitizer rejects foreign content inside HTML SELECT because older
+	 * parsers handle it differently. It removes the FOR attribute from HTML
+	 * templates when the original parent is absent or the configuration permits
+	 * marker or start processing instructions. Only these instructions can
+	 * identify a patch target in the fragment.
+	 * The processor parses removed NOSCRIPT elements with scripting disabled.
+	 * The sanitizer rejects retained or unwrapped NOSCRIPT and some misnested
+	 * formatting elements. Discard the fragment on null. An empty string is a
+	 * successful result.
 	 *
 	 * Input may nest up to 1024 elements, including those the sanitizer removes.
 	 * Browsers can flatten deeply nested trees, so output may nest up to 512
@@ -99,6 +111,17 @@ final class WP_HTML_Sanitizer {
 			// A null closer suppresses the subtree. An empty closer unwraps the element.
 			$suppressed = $stack && null === end( $stack )[2];
 			$token_type = $processor->get_token_type();
+
+			// At an integration point the processor can mistake foreign CDATA for a comment.
+			if ( '#comment' === $token_type && 'html' !== $processor->get_namespace() ) {
+				$type = $processor->get_comment_type();
+				if ( WP_HTML_Tag_Processor::COMMENT_AS_CDATA_LOOKALIKE === $type ||
+					( WP_HTML_Tag_Processor::COMMENT_AS_INVALID_HTML === $type && str_starts_with( $processor->get_full_comment_text() ?? '', '[CDATA[' ) )
+				) {
+					return null;
+				}
+			}
+
 			if ( $suppressed && '#tag' !== $token_type ) {
 				continue;
 			}
@@ -183,6 +206,7 @@ final class WP_HTML_Sanitizer {
 				continue;
 			}
 
+			// Reject excess depth before serializing the rest of the fragment.
 			if ( $output_depth >= 512 || ! self::is_serializable_name( $name ) ) {
 				return null;
 			}
@@ -247,7 +271,7 @@ final class WP_HTML_Sanitizer {
 				if ( 'html' === $ns && 'SELECT' === $processor->get_tag() ) {
 					$open_selects += $processor->is_tag_closer() ? -1 : 1;
 				} elseif ( $open_selects && 'html' !== $ns ) {
-					// Older parsers ignore foreign start tags in SELECT.
+					// Older parsers can treat foreign descendants of SELECT as HTML.
 					return false;
 				}
 
@@ -285,12 +309,19 @@ final class WP_HTML_Sanitizer {
 	 * @return string Serialized attributes.
 	 */
 	private static function attributes( WP_HTML_Processor $processor, WP_HTML_Sanitizer_Config $rules, string $element, string $element_namespace, bool $parent_kept ): string {
-		$attributes        = '';
-		$detached_template = ! $parent_kept && 'template' === $element && WP_HTML_Sanitizer_Policy::HTML_NAMESPACE === $element_namespace;
+		$attributes  = '';
+		$is_template = 'template' === $element && WP_HTML_Sanitizer_Policy::HTML_NAMESPACE === $element_namespace;
 		foreach ( $processor->get_attribute_names_with_prefix( '' ) ?? array() as $attribute ) {
-			// A template must not attach to a different host after filtering.
-			if ( $detached_template && ( 'shadowrootmode' === $attribute || 'for' === $attribute ) ) {
-				continue;
+			if ( $is_template ) {
+				// A template must not attach to a different host after filtering.
+				if ( ! $parent_kept && ( 'shadowrootmode' === $attribute || 'for' === $attribute ) ) {
+					continue;
+				}
+
+				// The processor cannot determine the namespace of a template's patch target.
+				if ( 'for' === $attribute && ( $rules->allows_processing_instruction( 'marker' ) || $rules->allows_processing_instruction( 'start' ) ) ) {
+					continue;
+				}
 			}
 
 			$qualified = $processor->get_qualified_attribute_name( $attribute );
@@ -324,7 +355,7 @@ final class WP_HTML_Sanitizer {
 	}
 
 	/**
-	 * Checks for delimiters that cannot be escaped in tag or attribute names.
+	 * Conservatively excludes delimiters and ASCII controls from tag and attribute names.
 	 *
 	 * @since 7.3.0
 	 *

@@ -68,6 +68,18 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 					'javascriptURLs' => true,
 				),
 			),
+			'local event handler'           => array(
+				'<a onclick="" title="x">one</a>',
+				'<a title="x">one</a>',
+				array(
+					'elements' => array(
+						array(
+							'name'       => 'a',
+							'attributes' => array( 'onclick', 'title' ),
+						),
+					),
+				),
+			),
 			'unsafe element unwrapping'     => array(
 				'<object>hidden</object><b>visible</b>',
 				'<b>visible</b>',
@@ -117,6 +129,41 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<div><template shadowrootmode="open" for="x">one</template></div><label for="x">two</label>',
 				array(),
 			),
+			'SVG patch marker'              => array(
+				'<div><svg><?marker name="m"?></svg><template for=m><circle></circle></template></div>',
+				'<div><svg><?marker name="m"?></svg><template><circle></circle></template></div>',
+				array( 'processingInstructions' => array( 'marker' ) ),
+			),
+			'SVG patch range'               => array(
+				'<div><svg><?start name="m"?><?end ?></svg><template for=m><g></g></template></div>',
+				'<div><svg><?start name="m"?><?end ?></svg><template><g></g></template></div>',
+				array( 'removeProcessingInstructions' => array( 'marker' ) ),
+			),
+			'MathML patch marker'           => array(
+				'<div><math><?marker name="m"?></math><template for=m><mi>x</mi></template></div>',
+				'<div><math><?marker name="m"?></math><template><mi>x</mi></template></div>',
+				array( 'processingInstructions' => array( 'marker' ) ),
+			),
+			'MathML patch range'            => array(
+				'<div><math><?start name="m"?><?end ?></math><template for=m><mi>x</mi></template></div>',
+				'<div><math><?start name="m"?><?end ?></math><template><mi>x</mi></template></div>',
+				array( 'removeProcessingInstructions' => array() ),
+			),
+			'only range markers'            => array(
+				'<div><?start name="m"?><?end ?><template for=m>one</template><label for=x>two</label></div>',
+				'<div><?start name="m"?><?end ?><template>one</template><label for="x">two</label></div>',
+				array( 'processingInstructions' => array( 'start', 'end' ) ),
+			),
+			'patch markers removed'         => array(
+				'<div><?marker name="m"?><template for=m>one</template></div>',
+				'<div><template for="m">one</template></div>',
+				array( 'removeProcessingInstructions' => array( 'marker', 'start' ) ),
+			),
+			'remove noscript directly'      => array(
+				'<noscript><p>one</p></noscript>two',
+				'two',
+				array( 'removeElements' => array( 'noscript' ) ),
+			),
 			'removed noscript'              => array(
 				'<div><noscript>one</noscript></div>two',
 				'two',
@@ -144,6 +191,7 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<p title="&quot;&amp;&#xD;&apos;">&lt;b&gt; &amp;lt;&apos;</p>',
 			),
 			'preformatted leading newline'  => array( "<pre>\n\nx</pre>", "<pre>\n\nx</pre>" ),
+			'listing leading newline'       => array( "<listing>\n\nx</listing>", "<listing>\n\nx</listing>", array() ),
 			'retained title'                => array(
 				'<title>&amp;amp;<b>one</b></title>',
 				'<title>&amp;amp;&lt;b&gt;one&lt;/b&gt;</title>',
@@ -163,10 +211,30 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<xmp>A & B</xmp>',
 				array(),
 			),
+			'other raw text elements'       => array(
+				'<style>a&b</style><noembed>x&amp;</noembed><noframes>y&z</noframes>',
+				'<style>a&b</style><noembed>x&amp;</noembed><noframes>y&z</noframes>',
+				array(),
+			),
 			'foreign content'               => array(
 				'<svg viewbox="0 0 1 1"><lineargradient/><text><![CDATA[<&]]></text></svg>',
 				'<svg viewBox="0 0 1 1"><linearGradient></linearGradient><text>&lt;&amp;</text></svg>',
 				array(),
+			),
+			'foreign CDATA'                 => array(
+				'<svg><g><![CDATA[a > b]]></g></svg>',
+				'<svg><g>a &gt; b</g></svg>',
+				array(),
+			),
+			'CDATA inside a comment'        => array(
+				'<svg><desc><!--[CDATA[x]]--></desc></svg>',
+				'<svg><desc><!--[CDATA[x]]--></desc></svg>',
+				array( 'comments' => true ),
+			),
+			'HTML CDATA lookalike'          => array(
+				'<![CDATA[x]]>',
+				'<!--[CDATA[x]]-->',
+				array( 'comments' => true ),
 			),
 			'removed select'                => array(
 				'<select><math></math></select><svg></svg>',
@@ -211,6 +279,9 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 					),
 				),
 			),
+			'NUL in HTML text'              => array( "<p>a\0b</p>", '<p>ab</p>' ),
+			'funky comment'                 => array( '</#x>', '<!--#x-->', array( 'comments' => true ) ),
+			'instructions off by default'   => array( '<?example x?>', '', array( 'comments' => true ) ),
 			'instruction at first closer'   => array(
 				'<?example a > b?>',
 				'<?example a ?> b?&gt;',
@@ -225,6 +296,21 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				),
 			),
 		);
+	}
+
+	/**
+	 * An independent HTML parser should see the same namespace change at an SVG integration point.
+	 *
+	 * @requires PHP >= 8.4
+	 */
+	public function test_reparsed_element_namespaces(): void {
+		$html = WP_HTML_Sanitizer::sanitize( '<svg><foreignObject><p>text</p></foreignObject></svg>', array() );
+		$this->assertNotNull( $html );
+
+		$document = DOM\HtmlDocument::createFromString( "<!DOCTYPE html><body>{$html}", LIBXML_NOERROR );
+		$outer    = $document->getElementsByTagNameNS( 'http://www.w3.org/2000/svg', 'foreignObject' )->item( 0 );
+		$this->assertNotNull( $outer );
+		$this->assertCount( 1, $outer->getElementsByTagNameNS( 'http://www.w3.org/1999/xhtml', 'p' ) );
 	}
 
 	/**
@@ -291,6 +377,13 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				array( 'replaceWithChildrenElements' => array( 'noscript' ) ),
 			),
 			'SVG in select'                => array( '<select><svg></svg></select>', array() ),
+			'SVG textarea in select'       => array( '<select><svg><textarea>one</textarea></svg></select>', array() ),
+			'CDATA in SVG description'     => array( '<svg><desc><![CDATA[a > b]]></desc></svg>' ),
+			'CDATA in MathML token'        => array( '<math><mi><![CDATA[x]]></mi></math>', array( 'comments' => true ) ),
+			'CDATA inside removed parent'  => array(
+				'<div><svg><desc><![CDATA[x]]></desc></svg></div>',
+				array( 'removeElements' => array( 'div' ) ),
+			),
 			'MathML in select'             => array( '<select><option><math><mi>x</mi></math></option></select>', array() ),
 			'raw text markup'              => array( '<xmp><b></xmp>', array() ),
 			'unsafe element name'          => array( '<a"b>text</a"b>', array() ),

@@ -84,6 +84,8 @@ final class WP_HTML_Sanitizer_Policy {
 		// URL parsing strips leading C0 controls and space, and ignores ASCII tabs and newlines.
 		$url    = str_replace( array( "\t", "\n", "\r" ), '', ltrim( $value, "\x00..\x20" ) );
 		$prefix = substr( $url, 0, strlen( 'javascript:' ) );
+
+		// Reject the scheme prefix even on malformed URLs to avoid relying on parser error handling.
 		return 'javascript:' !== strtr( $prefix, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' );
 	}
 
