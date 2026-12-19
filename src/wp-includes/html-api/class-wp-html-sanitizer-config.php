@@ -10,6 +10,8 @@
 /**
  * Validates a SanitizerConfig dictionary and indexes its lists by namespace and local name.
  *
+ * Reuse instances in memory only. To persist a configuration, store the original array.
+ *
  * @since 7.3.0
  *
  * @link https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizerconfig
@@ -33,7 +35,7 @@ final class WP_HTML_Sanitizer_Config {
 	 * @throws LogicException If the configuration was already initialized.
 	 */
 	public function __construct( $config = 'default' ) {
-		if ( isset( $this->config ) ) {
+		if ( $this->is_initialized() ) {
 			throw new LogicException( 'This sanitizer configuration is already initialized.' );
 		}
 
@@ -60,7 +62,7 @@ final class WP_HTML_Sanitizer_Config {
 			'removeProcessingInstructions',
 		);
 
-		$this->config = array();
+		$index = array();
 		foreach ( $config as $field => $value ) {
 			if ( in_array( $field, $lists, true ) ) {
 				continue;
@@ -71,16 +73,40 @@ final class WP_HTML_Sanitizer_Config {
 			if ( ! is_bool( $value ) ) {
 				throw new InvalidArgumentException( "$field must be a boolean." );
 			}
-			$this->config[ $field ] = $value;
+			$index[ $field ] = $value;
 		}
 
 		foreach ( $lists as $field ) {
 			if ( array_key_exists( $field, $config ) ) {
-				$this->config[ $field ] = self::index_list( $field, $config[ $field ], $this->config['dataAttributes'] ?? false );
+				$index[ $field ] = self::index_list( $field, $config[ $field ], $index['dataAttributes'] ?? false );
 			}
 		}
 
-		$this->validate();
+		self::validate( $index );
+		$this->config = $index;
+	}
+
+	/**
+	 * Prevents restoring a configuration without validating it.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @throws LogicException Always.
+	 */
+	public function __wakeup(): void {
+		throw new LogicException( __CLASS__ . ' should never be unserialized' );
+	}
+
+	/**
+	 * Checks whether the configuration has passed validation.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 *
+	 * @return bool Whether the sanitizer can use this configuration.
+	 */
+	public function is_initialized(): bool {
+		return null !== $this->config;
 	}
 
 	/**
@@ -104,20 +130,25 @@ final class WP_HTML_Sanitizer_Config {
 	 * @param string $field           Configuration field.
 	 * @param mixed  $items           List of names or dictionaries.
 	 * @param bool   $data_attributes Whether to allow custom data attributes.
+	 * @param string $path            Optional. Location of a nested list for diagnostics.
 	 * @return array Indexed list.
 	 * @throws InvalidArgumentException If an entry is invalid or repeated.
 	 */
-	private static function index_list( string $field, $items, bool $data_attributes ): array {
+	private static function index_list( string $field, $items, bool $data_attributes, string $path = '' ): array {
+		if ( '' === $path ) {
+			$path = $field;
+		}
+
 		if ( ! is_array( $items ) ) {
-			throw new InvalidArgumentException( "Expected a list for $field." );
+			throw new InvalidArgumentException( "Expected a list for $path." );
 		}
 		if ( ! array_is_list( $items ) ) {
 			foreach ( array_keys( $items ) as $key ) {
 				if ( is_string( $key ) ) {
-					throw new InvalidArgumentException( "Unexpected string key in $field. Expected a list." );
+					throw new InvalidArgumentException( "Unexpected string key in $path. Expected a list." );
 				}
 			}
-			throw new InvalidArgumentException( "Expected a list for $field. Use array_values() to reindex a sparse array." );
+			throw new InvalidArgumentException( "Expected a list for $path. Use array_values() to reindex the array." );
 		}
 
 		$is_pi      = 'processingInstructions' === $field || 'removeProcessingInstructions' === $field;
@@ -135,14 +166,14 @@ final class WP_HTML_Sanitizer_Config {
 				$item = array( $member => $item );
 			}
 			if ( ! is_array( $item ) || ! is_string( $item[ $member ] ?? null ) || array_diff( array_keys( $item ), $fields ) ) {
-				throw new InvalidArgumentException( "Invalid entry at {$field}[$position]." );
+				throw new InvalidArgumentException( "Invalid entry at {$path}[$position]." );
 			}
 
 			$namespace_uri = $is_element ? WP_HTML_Sanitizer_Policy::HTML_NAMESPACE : null;
 			if ( array_key_exists( 'namespace', $item ) ) {
 				$namespace_uri = '' === $item['namespace'] ? null : $item['namespace'];
 				if ( null !== $namespace_uri && ! is_string( $namespace_uri ) ) {
-					throw new InvalidArgumentException( "Invalid namespace at {$field}[$position]." );
+					throw new InvalidArgumentException( "Invalid namespace at {$path}[$position]." );
 				}
 			}
 
@@ -150,18 +181,18 @@ final class WP_HTML_Sanitizer_Config {
 			if ( $data_attributes && 'attributes' === $field && null === $namespace_uri &&
 				preg_match( '~\Adata-[^A-Z\x00\t\n\f\r /=>]+\z~', $item['name'] )
 			) {
-				throw new InvalidArgumentException( 'A data attribute cannot be listed when dataAttributes is true.' );
+				throw new InvalidArgumentException( "A data attribute cannot be listed at {$path}[$position] when dataAttributes is true." );
 			}
 
 			$key = $is_pi ? $item['target'] : self::key( $item['name'], $namespace_uri );
 			if ( isset( $index[ $key ] ) ) {
-				throw new InvalidArgumentException( "Duplicate entry at {$field}[$position]." );
+				throw new InvalidArgumentException( "Duplicate entry at {$path}[$position]." );
 			}
 
 			$index[ $key ] = array();
 			foreach ( array( 'attributes', 'removeAttributes' ) as $local ) {
 				if ( array_key_exists( $local, $item ) ) {
-					$index[ $key ][ $local ] = self::index_list( $local, $item[ $local ], $data_attributes );
+					$index[ $key ][ $local ] = self::index_list( $local, $item[ $local ], $data_attributes, "{$path}[$position][$local]" );
 				}
 			}
 		}
@@ -173,10 +204,10 @@ final class WP_HTML_Sanitizer_Config {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @param array $config Indexed lists and flags.
 	 * @throws InvalidArgumentException If lists conflict or include redundant entries.
 	 */
-	private function validate(): void {
-		$config = $this->config;
+	private static function validate( array $config ): void {
 		if ( isset( $config['elements'], $config['removeElements'] ) ||
 			isset( $config['attributes'], $config['removeAttributes'] ) ||
 			isset( $config['processingInstructions'], $config['removeProcessingInstructions'] )

@@ -320,7 +320,7 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Compare element names and namespaces after parsing the output with two HTML parsers.
+	 * Compare elements, attributes and text after parsing the output with two HTML parsers.
 	 *
 	 * @requires PHP >= 8.4
 	 */
@@ -346,12 +346,32 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			$body = Dom\HTMLDocument::createFromString( '<!DOCTYPE html><body>' )->body;
 			$body->insertAdjacentHTML( Dom\AdjacentPosition::BeforeEnd, $html );
 			$processor = WP_HTML_Processor::create_fragment( $html );
-			foreach ( $body->getElementsByTagName( '*' ) as $element ) {
-				$this->assertTrue( $processor->next_tag(), $case );
+			$elements  = $body->getElementsByTagName( '*' );
+			$index     = 0;
+			$text      = '';
+			while ( $processor->next_token() ) {
+				$type = $processor->get_token_type();
+				if ( '#text' === $type || '#cdata-section' === $type ) {
+					$text .= $processor->get_modifiable_text();
+				}
+				if ( '#tag' !== $type || $processor->is_tag_closer() ) {
+					continue;
+				}
+
+				$text   .= $processor->get_modifiable_text();
+				$element = $elements->item( $index++ );
+				$this->assertNotNull( $element, $case );
 				$this->assertSame( $element->nodeName, $processor->get_qualified_tag_name(), $case );
 				$this->assertSame( $element->lookupNamespaceURI( null ), $namespaces[ $processor->get_namespace() ], $case );
+
+				$names = $element->getAttributeNames();
+				$this->assertCount( count( $names ), $processor->get_attribute_names_with_prefix( '' ) ?? array(), $case );
+				foreach ( $names as $name ) {
+					$this->assertSame( $element->getAttribute( $name ), $processor->get_attribute( $name ), $case );
+				}
 			}
-			$this->assertFalse( $processor->next_tag(), $case );
+			$this->assertCount( $index, $elements, $case );
+			$this->assertSame( $body->textContent, $text, $case );
 		}
 	}
 
@@ -413,6 +433,10 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'incomplete tag'               => array( '<div><span' ),
 			'incomplete comment'           => array( '<!--' ),
 			'unsupported parser input'     => array( '<plaintext>text' ),
+			'removed table foster parent'  => array(
+				'<div><table>X</table></div>',
+				array( 'removeElements' => array( 'table' ) ),
+			),
 			'scripting-dependent parsing'  => array( '<noscript>x</noscript>', array() ),
 			'unwrapped noscript'           => array(
 				'<noscript>one</noscript>',

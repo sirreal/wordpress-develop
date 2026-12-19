@@ -60,6 +60,65 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A valid second constructor argument cannot replace existing restrictions.
+	 */
+	public function test_valid_configuration_cannot_replace_the_original(): void {
+		$config = new WP_HTML_Sanitizer_Config( array( 'elements' => array() ) );
+
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'already initialized' );
+		try {
+			$config->__construct( array() );
+		} finally {
+			$this->assertSame( '', WP_HTML_Sanitizer::sanitize( '<p>A</p>', $config ) );
+		}
+	}
+
+	/**
+	 * A configuration without a constructor call has no validated rules.
+	 */
+	public function test_uninitialized_configuration(): void {
+		$config = ( new ReflectionClass( WP_HTML_Sanitizer_Config::class ) )->newInstanceWithoutConstructor();
+
+		$this->expectException( InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'not initialized' );
+		WP_HTML_Sanitizer::sanitize( '<p>A</p>', $config );
+	}
+
+	/**
+	 * Only successful validation initializes the configuration.
+	 */
+	public function test_failed_configuration_can_be_retried(): void {
+		$config = ( new ReflectionClass( WP_HTML_Sanitizer_Config::class ) )->newInstanceWithoutConstructor();
+
+		try {
+			$config->__construct(
+				array(
+					'attributes'       => array(),
+					'removeAttributes' => array(),
+				)
+			);
+			$this->fail( 'Expected conflicting lists to be rejected.' );
+		} catch ( InvalidArgumentException $exception ) {
+			$this->assertFalse( $config->is_initialized() );
+		}
+
+		$config->__construct( array( 'elements' => array( 'p' ) ) );
+		$this->assertSame( '<p>A</p>', WP_HTML_Sanitizer::sanitize( '<p>A</p><b>B</b>', $config ) );
+	}
+
+	/**
+	 * Unserialization bypasses constructor validation.
+	 */
+	public function test_configuration_cannot_be_unserialized(): void {
+		$config = new WP_HTML_Sanitizer_Config();
+
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'should never be unserialized' );
+		unserialize( serialize( $config ) );
+	}
+
+	/**
 	 * Configuration names match the parsed local names case-sensitively.
 	 */
 	public function test_case_sensitive_configuration_names(): void {
@@ -321,6 +380,27 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 			),
 			'non-boolean flag'                => array( array( 'comments' => 'false' ), 'comments must be a boolean' ),
 			'sparse list'                     => array( array( 'elements' => array( 1 => 'p' ) ), 'array_values()' ),
+			'out-of-order keys'               => array(
+				array(
+					'elements' => array(
+						1 => 'b',
+						0 => 'a',
+					),
+				),
+				'array_values() to reindex the array',
+			),
+			'nested duplicate'                => array(
+				array(
+					'elements' => array(
+						'p',
+						array(
+							'name'       => 'a',
+							'attributes' => array( 'title', 'title' ),
+						),
+					),
+				),
+				'Duplicate entry at elements[1][attributes][1]',
+			),
 			'non-list'                        => array( array( 'attributes' => array( 'name' => 'href' ) ), 'Unexpected string key in attributes' ),
 			'missing name'                    => array( array( 'elements' => array( array() ) ), 'Invalid entry at elements[0]' ),
 			'invalid namespace'               => array(

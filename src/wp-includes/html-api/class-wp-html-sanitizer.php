@@ -49,8 +49,11 @@ final class WP_HTML_Sanitizer {
 	 *
 	 * Comments and processing instructions require explicit opt-in. With an
 	 * attribute allow list, dataAttributes defaults to false. javascriptURLs
-	 * is always disabled. The sanitizer removes all unqualified on* attributes
-	 * to cover browser-specific and future event handlers.
+	 * is always disabled. The sanitizer removes navigation attributes whose URL
+	 * starts with javascript: even if malformed. On SVG animate, animateTransform
+	 * and set elements, it removes attributeName targeting href with any prefix
+	 * or none. It removes all unqualified on* attributes to cover browser-specific
+	 * and future event handlers.
 	 * Parsers without HTML processing instruction support interpret allowed
 	 * processing instructions as comments, even when comments are disabled.
 	 *
@@ -77,10 +80,11 @@ final class WP_HTML_Sanitizer {
 	 * parsers handle it differently. It removes the FOR attribute from HTML
 	 * templates when the original parent is absent or the configuration permits
 	 * marker or start processing instructions. Only these instructions can
-	 * identify a patch target in the fragment.
+	 * identify a patch target in the fragment. Templates at the fragment root
+	 * or whose parent was unwrapped also lose the shadowrootmode attribute.
 	 *
-	 * The processor parses NOSCRIPT with scripting disabled, so the removed
-	 * content may differ from what a scripting-enabled browser would remove.
+	 * The processor parses NOSCRIPT with scripting disabled. Removing it can
+	 * discard more or less content than a scripting-enabled browser would.
 	 * The sanitizer rejects retained or unwrapped NOSCRIPT and some misnested
 	 * formatting elements. Discard the fragment on null. An empty string is a
 	 * successful result.
@@ -101,6 +105,10 @@ final class WP_HTML_Sanitizer {
 	 */
 	public static function sanitize( string $html, $config = 'default' ): ?string {
 		$rules = $config instanceof WP_HTML_Sanitizer_Config ? $config : new WP_HTML_Sanitizer_Config( $config );
+		if ( ! $rules->is_initialized() ) {
+			throw new InvalidArgumentException( 'The sanitizer configuration is not initialized.' );
+		}
+
 		if ( ! wp_is_valid_utf8( $html ) ) {
 			return null;
 		}
@@ -377,8 +385,8 @@ final class WP_HTML_Sanitizer {
 	/**
 	 * Escapes text and quoted attribute values for serialization.
 	 *
-	 * The stability check compares these bytes with the output of
-	 * WP_HTML_Processor::serialize_token(), which uses the same escaping rules.
+	 * The processor has already removed or replaced NUL bytes. Other characters
+	 * must serialize as they do in WP_HTML_Processor::serialize_token().
 	 *
 	 * @since 7.3.0
 	 *
