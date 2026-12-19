@@ -2400,7 +2400,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$op_sigil   = '#tag' === $token_type ? ( parent::is_tag_closer() ? '-' : '+' ) : '';
 		$op         = "{$op_sigil}{$token_name}";
 
-		// Document tags can change ancestors without producing a stack event.
+		// Reject document tags that can affect ancestors, even when the parser ignores a FRAMESET.
 		if (
 			$this->checking_inner_html &&
 			in_array( $op, array( '+HTML', '+BODY', '-HTML', '-BODY', '+FRAMESET' ), true ) &&
@@ -5487,8 +5487,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * seeking to a bookmark that might have been released.
 	 *
 	 * The parser treats the supplied bytes as part of the document. For
-	 * example, in HTML content it skips the first newline after a PRE or
-	 * LISTING start tag.
+	 * example, it skips the first newline after a PRE or LISTING start tag
+	 * read in the HTML namespace.
 	 *
 	 * This method does not sanitize the supplied HTML.
 	 *

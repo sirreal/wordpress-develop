@@ -99,6 +99,10 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Leave a nested element open'                => array( '<div>x</div>after', 'DIV', '<div>new' ),
 			'Continue formatting after the element'      => array( '<div>x</div>after', 'DIV', '<b>new' ),
 			'Remove formatting from following text'      => array( '<div><b>x</div>after', 'DIV', 'new' ),
+			'Leave formatting active at end of input'    => array( '<div>x</div>', 'DIV', '<b>new' ),
+			'Remove active formatting before a comment'  => array( '<div><i>x</div><!-- next -->', 'DIV', 'new' ),
+			'Remove the form owner of a later input'     => array( '<div><form>x</div><input>', 'DIV', 'new' ),
+			'Form in a table inside a new template'      => array( '<div>old</div><form>after</form>', 'DIV', '<template><table><form></table></template>' ),
 			'Ignore a following form'                    => array( '<div>x</div><form></form>', 'DIV', '<form>' ),
 			'Allow a previously ignored form'            => array( '<div><form></div><form></form>', 'DIV', 'new' ),
 			'Out-of-scope form end tag before target'    => array( '<table><form></table></form><div>x</div><form>after</form>', 'DIV', '<form>new' ),
@@ -278,6 +282,21 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $processor->set_inner_html( "<i>1234567</i>\nZ" ) );
 		$this->assertTrue( $processor->next_tag( 'I' ) );
 		$this->assertTrue( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( "\n", $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * An attribute edit can move the end of the start tag to a stale newline offset.
+	 */
+	public function test_newline_after_lengthening_the_start_tag_at_a_bookmark(): void {
+		$processor = WP_HTML_Processor::create_fragment( "<div>abc</div><pre>\nX</pre>" );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertTrue( $processor->set_bookmark( 'target' ) );
+		$this->assertTrue( $processor->next_tag( 'PRE' ) );
+		$this->assertTrue( $processor->seek( 'target' ) );
+		$this->assertTrue( $processor->set_attribute( 'data-x', 'abcd' ) );
+		$this->assertTrue( $processor->set_inner_html( "\nZ" ) );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( "\n", $processor->get_modifiable_text() );
 	}
