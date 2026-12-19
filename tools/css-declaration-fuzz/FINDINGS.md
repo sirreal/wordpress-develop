@@ -94,3 +94,9 @@ baseline, not evidence of full correctness: see the oracle limitations in
 With the explicit closer, the whitespace token after `\` is kept and serialized as LF then a space. Closed at end of input, the whitespace is trimmed before the added closer, and the serializer writes LF after the `\` so it stays a delim. Reading that output back turns the LF into a whitespace token, which pass 2 writes as an added space. Pass 2 is stable. Only whitespace differs. Also reproduced with `(` and with an unclosed comment after the LF. Seeds: 603704, 696168, 1066285, 1390570, 1950208, 2046964, 3631124, 3838357, 102104864, 102296745, 102476038, 102916540, 103593412.
 
 The token round trip, builder and mutation checks reported nothing.
+
+## Fix for run-20261218-184302 (2026-12-19, head 57397959e4)
+
+`css-api/serializer-delim-whitespace` at 854cbd4089 (https://github.com/sirreal/wordpress-develop/pull/136) writes no space for whitespace after a `\` delim: the newline written with the delim is the whitespace. Both `color:{\` LF `}` and `color:{\` LF now serialize to `color: {\` LF `};`, which reads back the same.
+
+All 13 seeds above replay with no failures; seed 603704 still fails with the serializer from before the merge. `tests/self-check.php` passes. A 270 s run on 2 lanes (seeds 200,000,001 to 200,200,400 and 300,000,001 to 300,200,200; 400,600 cases) found 0 failures and 0 crashes. The css-api and html-api PHPUnit groups pass on this branch.
