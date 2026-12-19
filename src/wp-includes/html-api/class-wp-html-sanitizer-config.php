@@ -11,7 +11,6 @@
  * Validates a SanitizerConfig dictionary and indexes its lists by namespace and local name.
  *
  * @since 7.3.0
- * @access private
  *
  * @link https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizerconfig
  */
@@ -20,9 +19,9 @@ final class WP_HTML_Sanitizer_Config {
 	 * Indexed lists and flags. An absent allow list and an empty allow list have different meanings.
 	 *
 	 * @since 7.3.0
-	 * @var array
+	 * @var array|null Null until initialization.
 	 */
-	private $config = array();
+	private $config = null;
 
 	/**
 	 * Compiles a configuration using the defaults for safe HTML insertion.
@@ -31,8 +30,13 @@ final class WP_HTML_Sanitizer_Config {
 	 *
 	 * @param string|array $config Optional. 'default' for the built-in preset, or a SanitizerConfig array.
 	 * @throws InvalidArgumentException If the configuration is invalid.
+	 * @throws LogicException If the configuration was already initialized.
 	 */
 	public function __construct( $config = 'default' ) {
+		if ( isset( $this->config ) ) {
+			throw new LogicException( 'This sanitizer configuration is already initialized.' );
+		}
+
 		if ( 'default' === $config ) {
 			static $default = null;
 
@@ -55,16 +59,24 @@ final class WP_HTML_Sanitizer_Config {
 			'processingInstructions',
 			'removeProcessingInstructions',
 		);
+
+		$this->config = array();
 		foreach ( $config as $field => $value ) {
 			if ( in_array( $field, $lists, true ) ) {
-				$this->config[ $field ] = self::index_list( $field, $value, ! empty( $config['dataAttributes'] ) );
-			} elseif ( in_array( $field, array( 'comments', 'dataAttributes', 'javascriptURLs' ), true ) ) {
-				if ( ! is_bool( $value ) ) {
-					throw new InvalidArgumentException( "$field must be a boolean." );
-				}
-				$this->config[ $field ] = $value;
-			} else {
+				continue;
+			}
+			if ( ! in_array( $field, array( 'comments', 'dataAttributes', 'javascriptURLs' ), true ) ) {
 				throw new InvalidArgumentException( "Unknown SanitizerConfig field '$field'." );
+			}
+			if ( ! is_bool( $value ) ) {
+				throw new InvalidArgumentException( "$field must be a boolean." );
+			}
+			$this->config[ $field ] = $value;
+		}
+
+		foreach ( $lists as $field ) {
+			if ( array_key_exists( $field, $config ) ) {
+				$this->config[ $field ] = self::index_list( $field, $config[ $field ], $this->config['dataAttributes'] ?? false );
 			}
 		}
 
@@ -100,6 +112,11 @@ final class WP_HTML_Sanitizer_Config {
 			throw new InvalidArgumentException( "Expected a list for $field." );
 		}
 		if ( ! array_is_list( $items ) ) {
+			foreach ( array_keys( $items ) as $key ) {
+				if ( is_string( $key ) ) {
+					throw new InvalidArgumentException( "Unexpected string key in $field. Expected a list." );
+				}
+			}
 			throw new InvalidArgumentException( "Expected a list for $field. Use array_values() to reindex a sparse array." );
 		}
 
@@ -201,6 +218,7 @@ final class WP_HTML_Sanitizer_Config {
 	 * Determines how to handle an element.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 *
 	 * @param string      $name          Element local name.
 	 * @param string|null $namespace_uri Element namespace URI.
@@ -224,6 +242,7 @@ final class WP_HTML_Sanitizer_Config {
 	 * Checks an attribute name against the local and global lists.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 *
 	 * @param string      $element           Element local name.
 	 * @param string|null $element_namespace Element namespace URI.
@@ -252,6 +271,7 @@ final class WP_HTML_Sanitizer_Config {
 	 * Checks whether to preserve comments.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 *
 	 * @return bool Whether comments are allowed.
 	 */
@@ -263,6 +283,7 @@ final class WP_HTML_Sanitizer_Config {
 	 * Checks a processing instruction target.
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 *
 	 * @param string $target Processing instruction target.
 	 * @return bool Whether the target is allowed.

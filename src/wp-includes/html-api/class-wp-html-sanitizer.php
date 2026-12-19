@@ -46,6 +46,11 @@ final class WP_HTML_Sanitizer {
 	 * specifies a complete SanitizerConfig. An empty array permits all elements
 	 * and attributes except those removed by the mandatory safety checks.
 	 * Custom configurations can allow CSS, custom elements and application data.
+	 *
+	 * Comments and processing instructions require explicit opt-in. With an
+	 * attribute allow list, dataAttributes defaults to false. javascriptURLs
+	 * is always disabled. The sanitizer removes all unqualified on* attributes
+	 * to cover browser-specific and future event handlers.
 	 * Parsers without HTML processing instruction support interpret allowed
 	 * processing instructions as comments, even when comments are disabled.
 	 *
@@ -58,11 +63,11 @@ final class WP_HTML_Sanitizer {
 	 *     WP_HTML_Sanitizer::sanitize( '<p id="one">Hello</p>' );
 	 *     // '<p>Hello</p>'
 	 *
-	 *     WP_HTML_Sanitizer::sanitize(
-	 *         '<p><b>Hello</b></p>',
-	 *         array( 'replaceWithChildrenElements' => array( 'p' ) )
-	 *     );
-	 *     // '<b>Hello</b>'
+	 * Use a WP_HTML_Sanitizer_Config to validate the rules once for multiple fragments.
+	 *
+	 *     $config = new WP_HTML_Sanitizer_Config( array( 'replaceWithChildrenElements' => array( 'p' ) ) );
+	 *     WP_HTML_Sanitizer::sanitize( '<p><b>Hello</b></p>', $config ); // '<b>Hello</b>'
+	 *     WP_HTML_Sanitizer::sanitize( '<p>World</p>', $config );       // 'World'
 	 *
 	 * The result requires a standards-compliant HTML parser. Parse it only as a
 	 * UTF-8 fragment in an HTML BODY in standards mode. Never insert the result
@@ -73,7 +78,9 @@ final class WP_HTML_Sanitizer {
 	 * templates when the original parent is absent or the configuration permits
 	 * marker or start processing instructions. Only these instructions can
 	 * identify a patch target in the fragment.
-	 * The processor parses removed NOSCRIPT elements with scripting disabled.
+	 *
+	 * The processor parses NOSCRIPT with scripting disabled, so the removed
+	 * content may differ from what a scripting-enabled browser would remove.
 	 * The sanitizer rejects retained or unwrapped NOSCRIPT and some misnested
 	 * formatting elements. Discard the fragment on null. An empty string is a
 	 * successful result.
@@ -86,13 +93,14 @@ final class WP_HTML_Sanitizer {
 	 *
 	 * @throws InvalidArgumentException When the configuration is invalid.
 	 *
-	 * @param string       $html   HTML fragment in UTF-8.
-	 * @param string|array $config Optional. 'default' or a SanitizerConfig array. Default 'default'.
+	 * @param string                                $html   HTML fragment in UTF-8.
+	 * @param string|array|WP_HTML_Sanitizer_Config $config Optional. 'default', a SanitizerConfig array
+	 *                                                      or a validated configuration. Default 'default'.
 	 * @return string|null Sanitized HTML, or null for invalid UTF-8, incomplete or unsupported
 	 *                     input, or a fragment that cannot be serialized reliably.
 	 */
 	public static function sanitize( string $html, $config = 'default' ): ?string {
-		$rules = new WP_HTML_Sanitizer_Config( $config );
+		$rules = $config instanceof WP_HTML_Sanitizer_Config ? $config : new WP_HTML_Sanitizer_Config( $config );
 		if ( ! wp_is_valid_utf8( $html ) ) {
 			return null;
 		}
@@ -112,7 +120,7 @@ final class WP_HTML_Sanitizer {
 			$suppressed = $stack && null === end( $stack )[2];
 			$token_type = $processor->get_token_type();
 
-			// At an integration point the processor can mistake foreign CDATA for a comment.
+			// Mistaking foreign CDATA for a comment can change where a removed subtree ends.
 			if ( '#comment' === $token_type && 'html' !== $processor->get_namespace() ) {
 				$type = $processor->get_comment_type();
 				if ( WP_HTML_Tag_Processor::COMMENT_AS_CDATA_LOOKALIKE === $type ||

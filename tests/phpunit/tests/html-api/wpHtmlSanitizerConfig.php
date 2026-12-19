@@ -24,6 +24,55 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A reusable configuration keeps its original lists and always applies the safety rules.
+	 */
+	public function test_reusable_configuration(): void {
+		$input  = array(
+			'elements'   => array( 'p', 'script' ),
+			'attributes' => array( 'title', 'onclick' ),
+		);
+		$config = new WP_HTML_Sanitizer_Config( $input );
+
+		$this->assertSame( '<p>A</p>', WP_HTML_Sanitizer::sanitize( '<p onclick="">A</p><script>B</script>', $config ) );
+		$input['elements'][] = 'b';
+		$this->assertSame( '<p title="x">C</p>', WP_HTML_Sanitizer::sanitize( '<p title=x onclick="">C</p><b>D</b>', $config ) );
+		$this->assertSame( '<b>D</b>', WP_HTML_Sanitizer::sanitize( '<b>D</b>', $input ) );
+	}
+
+	/**
+	 * Calling the constructor again cannot alter a validated configuration.
+	 */
+	public function test_configuration_cannot_be_reinitialized(): void {
+		$config = new WP_HTML_Sanitizer_Config( array() );
+
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'already initialized' );
+		try {
+			$config->__construct(
+				array(
+					'elements' => array(),
+					'comments' => 1,
+				)
+			);
+		} finally {
+			$this->assertSame( '<p>A</p>', WP_HTML_Sanitizer::sanitize( '<p>A</p>', $config ) );
+		}
+	}
+
+	/**
+	 * Configuration names match the parsed local names case-sensitively.
+	 */
+	public function test_case_sensitive_configuration_names(): void {
+		$config = array(
+			'elements'   => array( 'P', 'b' ),
+			'attributes' => array( 'TITLE', 'lang' ),
+		);
+		$html   = '<P>one</P><B TITLE="x" LANG="en">two</B>';
+
+		$this->assertSame( '<b lang="en">two</b>', WP_HTML_Sanitizer::sanitize( $html, $config ) );
+	}
+
+	/**
 	 * Only custom data attributes duplicate the dataAttributes flag.
 	 */
 	public function test_data_attribute_name_validation(): void {
@@ -62,6 +111,7 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 		);
 
 		$this->expectException( InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'A data attribute cannot be listed' );
 		WP_HTML_Sanitizer::sanitize( '', $config );
 	}
 
@@ -201,13 +251,11 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	 * @dataProvider data_invalid_configurations
 	 *
 	 * @param mixed  $config  Invalid configuration.
-	 * @param string $message Expected diagnostic, if specified.
+	 * @param string $message Expected diagnostic.
 	 */
-	public function test_invalid_configurations( $config, string $message = '' ): void {
+	public function test_invalid_configurations( $config, string $message ): void {
 		$this->expectException( InvalidArgumentException::class );
-		if ( '' !== $message ) {
-			$this->expectExceptionMessage( $message );
-		}
+		$this->expectExceptionMessage( $message );
 		WP_HTML_Sanitizer::sanitize( '', $config );
 	}
 
@@ -233,7 +281,32 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 		);
 
 		return array(
-			'unknown preset'                  => array( 'strict' ),
+			'null'                            => array( null, 'Expected a SanitizerConfig array' ),
+			'boolean'                         => array( true, 'Expected a SanitizerConfig array' ),
+			'scalar list'                     => array( array( 'elements' => 'p' ), 'Expected a list for elements' ),
+			'non-string name'                 => array( array( 'elements' => array( 1 ) ), 'Invalid entry at elements[0]' ),
+			'non-string dictionary name'      => array( array( 'attributes' => array( array( 'name' => 1 ) ) ), 'Invalid entry at attributes[0]' ),
+			'non-boolean dataAttributes'      => array(
+				array(
+					'attributes'     => array( 'data-x' ),
+					'dataAttributes' => 1,
+				),
+				'dataAttributes must be a boolean',
+			),
+			'flag before nested list'         => array(
+				array(
+					'elements'       => array(
+						array(
+							'name'       => 'p',
+							'attributes' => array( 'data-x' ),
+						),
+					),
+					'attributes'     => array(),
+					'dataAttributes' => 'true',
+				),
+				'dataAttributes must be a boolean',
+			),
+			'unknown preset'                  => array( 'strict', 'Expected a SanitizerConfig array' ),
 			'unknown field'                   => array( array( 'element' => array() ), 'Unknown SanitizerConfig field' ),
 			'unknown element field'           => array(
 				array(
@@ -244,10 +317,11 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 						),
 					),
 				),
+				'Invalid entry at elements[0]',
 			),
 			'non-boolean flag'                => array( array( 'comments' => 'false' ), 'comments must be a boolean' ),
 			'sparse list'                     => array( array( 'elements' => array( 1 => 'p' ) ), 'array_values()' ),
-			'non-list'                        => array( array( 'attributes' => array( 'name' => 'href' ) ) ),
+			'non-list'                        => array( array( 'attributes' => array( 'name' => 'href' ) ), 'Unexpected string key in attributes' ),
 			'missing name'                    => array( array( 'elements' => array( array() ) ), 'Invalid entry at elements[0]' ),
 			'invalid namespace'               => array(
 				array(
@@ -258,6 +332,7 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 						),
 					),
 				),
+				'Invalid namespace at attributes[0]',
 			),
 			'duplicate HTML element'          => array( array( 'elements' => array( 'a', $local_allow ) ), 'Duplicate entry at elements[1]' ),
 			'duplicate null namespace'        => array(
@@ -270,73 +345,84 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 						),
 					),
 				),
+				'Duplicate entry at attributes[1]',
 			),
-			'duplicate target'                => array( array( 'processingInstructions' => array( 'ab', array( 'target' => 'ab' ) ) ) ),
+			'duplicate target'                => array( array( 'processingInstructions' => array( 'ab', array( 'target' => 'ab' ) ) ), 'Duplicate entry at processingInstructions[1]' ),
 			'both element lists'              => array(
 				array(
 					'elements'       => array(),
 					'removeElements' => array(),
 				),
+				'Cannot specify both',
 			),
 			'both attribute lists'            => array(
 				array(
 					'attributes'       => array(),
 					'removeAttributes' => array(),
 				),
+				'Cannot specify both',
 			),
 			'both target lists'               => array(
 				array(
 					'processingInstructions'       => array(),
 					'removeProcessingInstructions' => array(),
 				),
+				'Cannot specify both',
 			),
-			'HTML root'                       => array( array( 'replaceWithChildrenElements' => array( 'html' ) ) ),
-			'SVG root'                        => array( array( 'replaceWithChildrenElements' => array( $svg ) ) ),
-			'MathML root'                     => array( array( 'replaceWithChildrenElements' => array( $math ) ) ),
+			'HTML root'                       => array( array( 'replaceWithChildrenElements' => array( 'html' ) ), 'Cannot replace a root element' ),
+			'SVG root'                        => array( array( 'replaceWithChildrenElements' => array( $svg ) ), 'Cannot replace a root element' ),
+			'MathML root'                     => array( array( 'replaceWithChildrenElements' => array( $math ) ), 'Cannot replace a root element' ),
 			'allow and unwrap'                => array(
 				array(
 					'elements'                    => array( $local_allow ),
 					'replaceWithChildrenElements' => array( 'a' ),
 				),
+				'Cannot replace a root element or a listed element',
 			),
 			'remove and unwrap'               => array(
 				array(
 					'removeElements'              => array( 'a' ),
 					'replaceWithChildrenElements' => array( 'a' ),
 				),
+				'Cannot replace a root element or a listed element',
 			),
-			'data without allow list'         => array( array( 'dataAttributes' => false ) ),
+			'data without allow list'         => array( array( 'dataAttributes' => false ), 'dataAttributes requires an attributes list' ),
 			'duplicate data attribute'        => array(
 				array(
 					'attributes'     => array( 'data-x' ),
 					'dataAttributes' => true,
 				),
+				'A data attribute cannot be listed',
 			),
 			'duplicate allow'                 => array(
 				array(
 					'attributes' => array( 'href' ),
 					'elements'   => array( $local_allow ),
 				),
+				'A locally allowed attribute',
 			),
 			'remove outside allow list'       => array(
 				array(
 					'attributes' => array(),
 					'elements'   => array( $local_remove ),
 				),
+				'Locally removed attributes',
 			),
 			'duplicate removal'               => array(
 				array(
 					'removeAttributes' => array( 'title' ),
 					'elements'         => array( $local_remove ),
 				),
+				'Conflicting attribute lists',
 			),
 			'local allow and global removal'  => array(
 				array(
 					'removeAttributes' => array( 'href' ),
 					'elements'         => array( $local_allow ),
 				),
+				'A locally allowed attribute',
 			),
-			'both local lists without global' => array( array( 'elements' => array( $local_allow + $local_remove ) ) ),
+			'both local lists without global' => array( array( 'elements' => array( $local_allow + $local_remove ) ), 'Conflicting attribute lists' ),
 		);
 	}
 }
