@@ -163,7 +163,7 @@ class Tests_HtmlApi_WebPlatformTests extends WP_UnitTestCase {
 	 * @param string      $html             Given test HTML.
 	 * @return string|null Tree structure of parsed HTML, if supported, else null.
 	 */
-	private static function build_tree_representation( ?string $fragment_context, string $html ) {
+	public static function build_tree_representation( ?string $fragment_context, string $html ) {
 		$processor = $fragment_context
 			? WP_HTML_Processor::create_fragment( $html, "<{$fragment_context}>" )
 			: WP_HTML_Processor::create_full_parser( $html );
