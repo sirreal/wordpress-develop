@@ -304,10 +304,14 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 	 * @requires PHP >= 8.4
 	 */
 	public function test_reparsed_element_namespaces(): void {
+		if ( ! class_exists( Dom\HTMLDocument::class ) ) {
+			$this->markTestSkipped( 'The DOM extension is required to reparse HTML.' );
+		}
+
 		$html = WP_HTML_Sanitizer::sanitize( '<svg><foreignObject><p>text</p></foreignObject></svg>', array() );
 		$this->assertNotNull( $html );
 
-		$document = DOM\HtmlDocument::createFromString( "<!DOCTYPE html><body>{$html}", LIBXML_NOERROR );
+		$document = Dom\HTMLDocument::createFromString( "<!DOCTYPE html><body>{$html}", LIBXML_NOERROR );
 		$outer    = $document->getElementsByTagNameNS( 'http://www.w3.org/2000/svg', 'foreignObject' )->item( 0 );
 		$this->assertNotNull( $outer );
 		$this->assertCount( 1, $outer->getElementsByTagNameNS( 'http://www.w3.org/1999/xhtml', 'p' ) );
