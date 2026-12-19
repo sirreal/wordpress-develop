@@ -88,6 +88,8 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Close an ancestor'                          => array( '<main><span>x</span></main>', 'SPAN', '</main>' ),
 			'Close the paragraph implicitly'             => array( '<p>x</p>', 'P', '<div>new</div>' ),
 			'Close an ancestor link implicitly'          => array( '<a><span>x</span></a>', 'SPAN', '<a>new</a>' ),
+			'End a list item across a button'            => array( '<ul><li><button>x</button>after</li></ul>', 'BUTTON', '</li>' ),
+			'Remove a list item end tag across a button' => array( '<ul><li><button></li></button>after</li></ul>', 'BUTTON', 'x' ),
 			'Start a sibling cell'                       => array( '<table><tr><td>x</td></tr></table>', 'TD', '<td>new' ),
 			'Foster parent text before the table'        => array( '<table></table>', 'TABLE', 'new' ),
 			'Leave a nested element open'                => array( '<div>x</div>after', 'DIV', '<div>new' ),
