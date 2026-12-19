@@ -94,11 +94,13 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'End a list item across a button'            => array( '<ul><li><button>x</button>after</li></ul>', 'BUTTON', '</li>' ),
 			'Remove a list item end tag across a button' => array( '<ul><li><button></li></button>after</li></ul>', 'BUTTON', 'x' ),
 			'List item end tag before the target'        => array( '<dl><dd><li><button></li><span>x</span>after</dd></dl>', 'SPAN', '<dt></dt>' ),
+			'Remove an ancestor link across SVG'         => array( '<a><svg><foreignObject><span>x</span></foreignObject></svg>', 'SPAN', '<a>new</a>' ),
 			'Start a sibling cell'                       => array( '<table><tr><td>x</td></tr></table>', 'TD', '<td>new' ),
 			'Foster parent text before the table'        => array( '<table></table>', 'TABLE', 'new' ),
 			'Leave a nested element open'                => array( '<div>x</div>after', 'DIV', '<div>new' ),
 			'Continue formatting after the element'      => array( '<div>x</div>after', 'DIV', '<b>new' ),
 			'Remove formatting from following text'      => array( '<div><b>x</div>after', 'DIV', 'new' ),
+			// Active formatting prevents verification even when no later text requires reconstruction.
 			'Leave formatting active at end of input'    => array( '<div>x</div>', 'DIV', '<b>new' ),
 			'Remove active formatting before a comment'  => array( '<div><i>x</div><!-- next -->', 'DIV', 'new' ),
 			'Remove the form owner of a later input'     => array( '<div><form>x</div><input>', 'DIV', 'new' ),
@@ -186,10 +188,54 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		return array(
 			'Void element'                 => array( '<br>', 'BR' ),
 			'Self-closing foreign element' => array( '<svg><path /></svg>', 'PATH' ),
+			'HTML integration point'       => array( '<svg><foreignObject>x</foreignObject></svg>', 'FOREIGNOBJECT' ),
+			'Scripting-dependent content'  => array( '<noscript>x</noscript>', 'NOSCRIPT' ),
 			'Raw text'                     => array( '<style>body{}</style>', 'STYLE' ),
 			'Script data'                  => array( '<script>1</script>', 'SCRIPT' ),
 			'Escapable raw text'           => array( '<textarea>x</textarea>', 'TEXTAREA' ),
 			'Implied element'              => array( '<table><tr><td>x</td></tr></table>', 'TBODY' ),
+		);
+	}
+
+	/**
+	 * BODY end tags do not pop the BODY element from the stack.
+	 */
+	public function test_rejects_body_in_a_document(): void {
+		$html      = '<!doctype html><body>old</body><!-- after -->';
+		$processor = WP_HTML_Processor::create_full_parser( $html );
+		$this->assertTrue( $processor->next_tag( 'BODY' ) );
+		$this->assertFalse( $processor->set_inner_html( 'new' ) );
+		$this->assertSame( $html, $processor->get_updated_html() );
+	}
+
+	/**
+	 * An attribute can change the parsing context of the matched element.
+	 *
+	 * @dataProvider data_context_changes
+	 *
+	 * @param string $html        Original HTML.
+	 * @param string $target      Name of the element to update.
+	 * @param string $attribute   Attribute which changes the context.
+	 * @param string $value       New attribute value.
+	 * @param string $replacement Proposed contents.
+	 */
+	public function test_rejects_changed_context( string $html, string $target, string $attribute, string $value, string $replacement ): void {
+		$processor = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $processor->next_tag( $target ) );
+		$this->assertTrue( $processor->set_attribute( $attribute, $value ) );
+		$this->assertFalse( $processor->set_inner_html( $replacement ) );
+		$this->assertSame( $value, $processor->get_attribute( $attribute ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'x', $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_context_changes(): array {
+		return array(
+			'FONT exits SVG'         => array( '<svg><font>x</font></svg><p>after</p>', 'FONT', 'color', 'red', 'y' ),
+			'HTML integration point' => array( '<math><annotation-xml>x</annotation-xml></math><p>after</p>', 'ANNOTATION-XML', 'encoding', 'text/html', '<div>y</div>' ),
 		);
 	}
 
@@ -270,10 +316,15 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 
 	/**
 	 * Seeking back from PRE must not cause an unrelated newline to be skipped.
+	 *
+	 * @dataProvider data_newline_after_seek
+	 *
+	 * @param string $html   Original HTML.
+	 * @param string $target Name of the element to update.
 	 */
-	public function test_newline_in_replacement_after_seeking_back_from_pre(): void {
-		$processor = WP_HTML_Processor::create_fragment( "<div>abc</div><pre>\nX</pre>" );
-		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+	public function test_newline_in_replacement_after_seeking_back_from_pre( string $html, string $target ): void {
+		$processor = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $processor->next_tag( $target ) );
 		$this->assertTrue( $processor->set_bookmark( 'target' ) );
 		$this->assertTrue( $processor->next_tag( 'PRE' ) );
 		$this->assertTrue( $processor->seek( 'target' ) );
@@ -284,6 +335,16 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( "\n", $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_newline_after_seek(): array {
+		return array(
+			'DIV'             => array( "<div>abc</div><pre>\nX</pre>", 'DIV' ),
+			'PRE exiting SVG' => array( "<svg><pre>abc</pre><pre>\nX</pre>", 'PRE' ),
+		);
 	}
 
 	/**
@@ -299,6 +360,38 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $processor->set_inner_html( "\nZ" ) );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( "\n", $processor->get_modifiable_text() );
+	}
+
+	/**
+	 * The closing tag starts at the first byte after the replacement.
+	 *
+	 * @dataProvider data_bookmarked_end_tag
+	 *
+	 * @param string $html Original HTML.
+	 */
+	public function test_preserves_bookmark_on_end_tag( string $html ): void {
+		$processor = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $processor->next_tag( 'DIV' ) );
+		$this->assertTrue( $processor->set_bookmark( 'start' ) );
+		$this->assertTrue( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) );
+		$this->assertTrue( $processor->is_tag_closer() );
+		$this->assertTrue( $processor->set_bookmark( 'end' ) );
+		$this->assertTrue( $processor->seek( 'start' ) );
+		$this->assertTrue( $processor->set_inner_html( '<span>new</span>' ) );
+		$this->assertTrue( $processor->has_bookmark( 'end' ) );
+		$this->assertTrue( $processor->seek( 'end' ) );
+		$this->assertTrue( $processor->is_tag_closer() );
+		$this->assertSame( 'DIV', $processor->get_tag() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_bookmarked_end_tag(): array {
+		return array(
+			'Empty element'    => array( '<div></div>' ),
+			'Nonempty element' => array( '<div>old</div>' ),
+		);
 	}
 
 	/**
