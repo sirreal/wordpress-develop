@@ -200,10 +200,14 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	/**
 	 * @dataProvider data_invalid_configurations
 	 *
-	 * @param mixed $config Invalid configuration.
+	 * @param mixed  $config  Invalid configuration.
+	 * @param string $message Expected diagnostic, if specified.
 	 */
-	public function test_invalid_configurations( $config ): void {
+	public function test_invalid_configurations( $config, string $message = '' ): void {
 		$this->expectException( InvalidArgumentException::class );
+		if ( '' !== $message ) {
+			$this->expectExceptionMessage( $message );
+		}
 		WP_HTML_Sanitizer::sanitize( '', $config );
 	}
 
@@ -230,7 +234,7 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 
 		return array(
 			'unknown preset'                  => array( 'strict' ),
-			'unknown field'                   => array( array( 'element' => array() ) ),
+			'unknown field'                   => array( array( 'element' => array() ), 'Unknown SanitizerConfig field' ),
 			'unknown element field'           => array(
 				array(
 					'elements' => array(
@@ -241,9 +245,10 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 					),
 				),
 			),
-			'non-boolean flag'                => array( array( 'comments' => 'false' ) ),
+			'non-boolean flag'                => array( array( 'comments' => 'false' ), 'comments must be a boolean' ),
+			'sparse list'                     => array( array( 'elements' => array( 1 => 'p' ) ), 'array_values()' ),
 			'non-list'                        => array( array( 'attributes' => array( 'name' => 'href' ) ) ),
-			'missing name'                    => array( array( 'elements' => array( array() ) ) ),
+			'missing name'                    => array( array( 'elements' => array( array() ) ), 'Invalid entry at elements[0]' ),
 			'invalid namespace'               => array(
 				array(
 					'attributes' => array(
@@ -254,7 +259,7 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 					),
 				),
 			),
-			'duplicate HTML element'          => array( array( 'elements' => array( 'a', $local_allow ) ) ),
+			'duplicate HTML element'          => array( array( 'elements' => array( 'a', $local_allow ) ), 'Duplicate entry at elements[1]' ),
 			'duplicate null namespace'        => array(
 				array(
 					'attributes' => array(

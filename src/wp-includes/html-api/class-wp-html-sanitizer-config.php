@@ -58,10 +58,13 @@ final class WP_HTML_Sanitizer_Config {
 		foreach ( $config as $field => $value ) {
 			if ( in_array( $field, $lists, true ) ) {
 				$this->config[ $field ] = self::index_list( $field, $value, ! empty( $config['dataAttributes'] ) );
-			} elseif ( in_array( $field, array( 'comments', 'dataAttributes', 'javascriptURLs' ), true ) && is_bool( $value ) ) {
+			} elseif ( in_array( $field, array( 'comments', 'dataAttributes', 'javascriptURLs' ), true ) ) {
+				if ( ! is_bool( $value ) ) {
+					throw new InvalidArgumentException( "$field must be a boolean." );
+				}
 				$this->config[ $field ] = $value;
 			} else {
-				throw new InvalidArgumentException( "Invalid SanitizerConfig field: $field." );
+				throw new InvalidArgumentException( "Unknown SanitizerConfig field '$field'." );
 			}
 		}
 
@@ -93,8 +96,11 @@ final class WP_HTML_Sanitizer_Config {
 	 * @throws InvalidArgumentException If an entry is invalid or repeated.
 	 */
 	private static function index_list( string $field, $items, bool $data_attributes ): array {
-		if ( ! is_array( $items ) || ! array_is_list( $items ) ) {
+		if ( ! is_array( $items ) ) {
 			throw new InvalidArgumentException( "Expected a list for $field." );
+		}
+		if ( ! array_is_list( $items ) ) {
+			throw new InvalidArgumentException( "Expected a list for $field. Use array_values() to reindex a sparse array." );
 		}
 
 		$is_pi      = 'processingInstructions' === $field || 'removeProcessingInstructions' === $field;
@@ -107,19 +113,19 @@ final class WP_HTML_Sanitizer_Config {
 		}
 
 		$index = array();
-		foreach ( $items as $item ) {
+		foreach ( $items as $position => $item ) {
 			if ( is_string( $item ) ) {
 				$item = array( $member => $item );
 			}
 			if ( ! is_array( $item ) || ! is_string( $item[ $member ] ?? null ) || array_diff( array_keys( $item ), $fields ) ) {
-				throw new InvalidArgumentException( "Invalid entry in $field." );
+				throw new InvalidArgumentException( "Invalid entry at {$field}[$position]." );
 			}
 
 			$namespace_uri = $is_element ? WP_HTML_Sanitizer_Policy::HTML_NAMESPACE : null;
 			if ( array_key_exists( 'namespace', $item ) ) {
 				$namespace_uri = '' === $item['namespace'] ? null : $item['namespace'];
 				if ( null !== $namespace_uri && ! is_string( $namespace_uri ) ) {
-					throw new InvalidArgumentException( "Invalid namespace in $field." );
+					throw new InvalidArgumentException( "Invalid namespace at {$field}[$position]." );
 				}
 			}
 
@@ -132,7 +138,7 @@ final class WP_HTML_Sanitizer_Config {
 
 			$key = $is_pi ? $item['target'] : self::key( $item['name'], $namespace_uri );
 			if ( isset( $index[ $key ] ) ) {
-				throw new InvalidArgumentException( "Duplicate entry in $field." );
+				throw new InvalidArgumentException( "Duplicate entry at {$field}[$position]." );
 			}
 
 			$index[ $key ] = array();
