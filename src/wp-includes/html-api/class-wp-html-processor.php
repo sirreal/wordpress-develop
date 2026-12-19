@@ -271,6 +271,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	private $context_node = null;
 
+	/**
+	 * Whether this parser is verifying a set_inner_html() edit.
+	 *
+	 * @since 7.3.0
+	 * @var bool
+	 */
+	private $checking_inner_html = false;
+
 	/*
 	 * Public Interface Functions
 	 */
@@ -1056,6 +1064,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		}
 
 		if ( self::PROCESS_NEXT_NODE === $node_to_process ) {
+			// Report any implicit closures before reading past the token that caused them.
+			if ( $this->checking_inner_html && ! empty( $this->element_queue ) ) {
+				return true;
+			}
+
 			$this->inserts_special_atomic_elements = $this->get_inserted_special_atomic_elements();
 			parent::next_token();
 			if ( WP_HTML_Tag_Processor::STATE_TEXT_NODE === $this->parser_state ) {
@@ -1116,6 +1129,16 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		);
 
 		try {
+			// At an integration point a CDATA opener can start text that extends beyond the comment.
+			if (
+				$this->checking_inner_html &&
+				self::STATE_COMMENT === $this->parser_state &&
+				isset( $adjusted_current_node->integration_node_type ) &&
+				0 === substr_compare( $this->html, '<![CDATA[', $this->bookmarks[ $this->state->current_token->bookmark_name ]->start, 9 )
+			) {
+				$this->bail( 'Cannot verify CDATA at an integration point.' );
+			}
+
 			if ( ! $parse_in_current_insertion_mode ) {
 				return $this->step_in_foreign_content();
 			}
@@ -2377,6 +2400,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$op_sigil   = '#tag' === $token_type ? ( parent::is_tag_closer() ? '-' : '+' ) : '';
 		$op         = "{$op_sigil}{$token_name}";
 
+		// Reject document tags that can affect ancestors, even when the parser ignores a FRAMESET.
+		if (
+			$this->checking_inner_html &&
+			in_array( $op, array( '+HTML', '+BODY', '-HTML', '-BODY', '+FRAMESET' ), true ) &&
+			! $this->state->stack_of_open_elements->contains( 'TEMPLATE' )
+		) {
+			$this->bail( 'Cannot verify inner HTML containing document tags.' );
+		}
+
 		switch ( $op ) {
 			case '#text':
 				/*
@@ -2815,6 +2847,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 						null === $node ||
 						! $this->state->stack_of_open_elements->has_element_in_scope( 'FORM' )
 					) {
+						// An out-of-scope end tag can clear an enclosing form pointer.
+						if ( $this->checking_inner_html && isset( $node ) ) {
+							$this->bail( 'Cannot verify an out-of-scope FORM end tag.' );
+						}
+
 						/*
 						 * Parse error: ignore the token.
 						 *
@@ -2899,6 +2936,16 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 						! $this->state->stack_of_open_elements->has_element_in_scope( $token_name )
 					)
 				) {
+					// The processor ends list item scope at BUTTON, but HTML does not.
+					if (
+						$this->checking_inner_html &&
+						'LI' === $token_name &&
+						$this->state->stack_of_open_elements->contains( 'BUTTON' ) &&
+						$this->state->stack_of_open_elements->has_element_in_scope( 'LI' )
+					) {
+						$this->bail( 'Cannot verify an LI end tag across BUTTON.' );
+					}
+
 					/*
 					 * This is a parse error, ignore the token.
 					 *
@@ -3712,6 +3759,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 					isset( $this->state->form_element )
 				) {
 					return $this->step();
+				}
+
+				// A table can hide an open TEMPLATE from the scope check.
+				if ( $this->checking_inner_html && $this->state->stack_of_open_elements->contains( 'TEMPLATE' ) ) {
+					$this->bail( 'Cannot verify a FORM in a table inside a TEMPLATE.' );
 				}
 
 				// This FORM is special because it immediately closes and cannot have other children.
@@ -5407,6 +5459,240 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	public function remove_attribute( $name ): bool {
 		return $this->is_virtual() ? false : parent::remove_attribute( $name );
+	}
+
+	/**
+	 * Replaces the contents of the currently matched element with raw HTML.
+	 *
+	 * The processor must be on a start tag from the input which expects a
+	 * closing tag. The end may be explicit, implied by another token, or
+	 * implied by the end of the document. HTML, BODY, FRAMESET and foreign
+	 * integration points are unsupported. The processor also refuses edits
+	 * in or after NOSCRIPT, where scripting can change the parse, and edits
+	 * in a SELECT when the document might use SELECTEDCONTENT. Stray HTML
+	 * and BODY tags before the element can also prevent verification.
+	 *
+	 * Use set_modifiable_text() for text in SCRIPT, STYLE, TEXTAREA and TITLE.
+	 *
+	 * Each call can parse the entire document twice. Replacing the contents
+	 * of many elements in a loop can take quadratic time. Unsupported markup
+	 * even after the matched element can prevent an edit.
+	 *
+	 * If the processor cannot verify that the surrounding tree stays the
+	 * same, it returns false and leaves the contents intact. Inserting a DIV
+	 * inside a P would close the P before the DIV.
+	 *
+	 * The processor stays on the start tag. A successful edit releases
+	 * bookmarks in the removed contents. Check has_bookmark() before
+	 * seeking to a bookmark that might have been released.
+	 *
+	 * The parser treats the supplied bytes as part of the document. For
+	 * example, it skips the first newline after a PRE or LISTING start tag
+	 * read in the HTML namespace.
+	 *
+	 * This method does not sanitize the supplied HTML.
+	 *
+	 *     $p = WP_HTML_Processor::create_fragment( '<p>old</p>' );
+	 *     $p->next_tag( 'P' );
+	 *     $p->set_inner_html( '<em>new</em>' ); // true
+	 *     $p->set_inner_html( '<div>new</div>' ); // false
+	 *     $p->get_updated_html(); // '<p><em>new</em></p>'
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string $html New contents of the element, inserted verbatim.
+	 * @return bool Whether the processor accepted the replacement.
+	 */
+	public function set_inner_html( string $html ): bool {
+		if (
+			null !== $this->last_error ||
+			! isset( $this->current_element ) ||
+			$this->is_virtual() ||
+			self::STATE_MATCHED_TAG !== $this->parser_state ||
+			$this->is_tag_closer() ||
+			! $this->expects_closer() ||
+			null !== $this->current_element->token->integration_node_type ||
+			in_array( $this->get_tag(), array( 'HTML', 'BODY', 'FRAMESET', 'NOSCRIPT' ), true )
+		) {
+			return false;
+		}
+
+		// An OPTION can change a SELECTEDCONTENT elsewhere in the same SELECT.
+		if (
+			in_array( 'SELECT', $this->breadcrumbs, true ) &&
+			( false !== stripos( $this->html, '<selectedcontent' ) || false !== stripos( $html, '<selectedcontent' ) )
+		) {
+			return false;
+		}
+
+		// Pending attribute and class edits can shift both boundaries.
+		$document = parent::get_updated_html();
+		$opener   = $this->bookmarks[ $this->current_element->token->bookmark_name ] ?? null;
+		if ( null === $opener ) {
+			return false;
+		}
+
+		$before = null === $this->context_node ? WP_HTML_Processor::create_full_parser( $document ) : WP_HTML_Processor::create_fragment( $document );
+		$start  = $opener->start + $opener->length;
+		$end    = $before ? $before->advance_to_element_end( $opener, $this->breadcrumbs, $this->get_namespace() ) : null;
+		if ( null === $end || $end < $start ) {
+			return false;
+		}
+
+		$updated = substr_replace( $document, $html, $start, $end - $start );
+		$after   = null === $this->context_node ? WP_HTML_Processor::create_full_parser( $updated ) : WP_HTML_Processor::create_fragment( $updated );
+		$new_end = $start + strlen( $html );
+		if (
+			null === $after ||
+			$new_end !== $after->advance_to_element_end( $opener, $this->breadcrumbs, $this->get_namespace() ) ||
+			! $before->has_same_remaining_tree( $after )
+		) {
+			return false;
+		}
+
+		parent::apply_inner_html_update( $updated, $start, $end );
+		return true;
+	}
+
+	/**
+	 * Advances a fresh parser to the event closing the element at a given start tag.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Span $opener           Source span of the start tag.
+	 * @param string[]     $path             Breadcrumbs at the start tag.
+	 * @param string       $target_namespace Namespace of the element.
+	 * @return int|null Byte offset of the closing token, or null if containment cannot be verified.
+	 */
+	private function advance_to_element_end( WP_HTML_Span $opener, array $path, string $target_namespace ): ?int {
+		// Earlier tokens can affect which form and formatting elements are active at the start tag.
+		$this->checking_inner_html = true;
+
+		while ( $this->next_token() ) {
+			// Scripting changes how NOSCRIPT contents are tokenized.
+			if ( 'NOSCRIPT' === $this->get_tag() ) {
+				return null;
+			}
+
+			if ( $this->is_virtual() || $this->is_tag_closer() ) {
+				continue;
+			}
+
+			$token = $this->current_element->token;
+			$span  = $this->bookmarks[ $token->bookmark_name ];
+			if ( $span->start < $opener->start ) {
+				continue;
+			}
+
+			// Attribute edits may have changed the parsing context.
+			if (
+				$span->start !== $opener->start ||
+				$span->length !== $opener->length ||
+				$this->breadcrumbs !== $path ||
+				$this->get_namespace() !== $target_namespace ||
+				null !== $token->integration_node_type ||
+				! $this->expects_closer() ||
+				$token !== $this->state->stack_of_open_elements->current_node()
+			) {
+				return null;
+			}
+
+			$target = $token;
+			break;
+		}
+
+		if ( ! isset( $target ) ) {
+			return null;
+		}
+
+		$ancestors = array();
+		foreach ( $this->state->stack_of_open_elements->walk_down() as $ancestor ) {
+			$ancestors[ spl_object_id( $ancestor ) ] = true;
+		}
+
+		while ( $this->next_token() ) {
+			if ( $this->paused_at_incomplete_token() || 'NOSCRIPT' === $this->get_tag() ) {
+				return null;
+			}
+
+			$event = $this->current_element;
+			if ( WP_HTML_Stack_Event::POP !== $event->operation ) {
+				continue;
+			}
+
+			if ( $target === $event->token ) {
+				$this->checking_inner_html = false;
+				$end                       = self::STATE_COMPLETE === $this->parser_state
+					? strlen( $this->html )
+					: $this->bookmarks[ $this->state->current_token->bookmark_name ]->start;
+
+				// Formatting and form references can affect tokens beyond the closing tag.
+				$references   = iterator_to_array( $this->state->active_formatting_elements->walk_down() );
+				$references[] = $this->state->form_element;
+				foreach ( $references as $reference ) {
+					if ( isset( $reference->bookmark_name ) ) {
+						$at = $this->bookmarks[ $reference->bookmark_name ]->start;
+						if ( $at > $opener->start && $at < $end ) {
+							return null;
+						}
+					}
+				}
+
+				return $end;
+			}
+
+			if ( isset( $ancestors[ spl_object_id( $event->token ) ] ) ) {
+				return null;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Checks that both parsers close the target and process the remaining bytes identically.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Processor $other Parser with the proposed change.
+	 * @return bool Whether both parsers produce the same tree from this point on.
+	 */
+	private function has_same_remaining_tree( WP_HTML_Processor $other ): bool {
+		$delta = strlen( $other->html ) - strlen( $this->html );
+
+		do {
+			if (
+				$this->is_virtual() !== $other->is_virtual() ||
+				$this->current_element->operation !== $other->current_element->operation ||
+				$this->get_token_name() !== $other->get_token_name() ||
+				$this->get_namespace() !== $other->get_namespace() ||
+				$this->parser_state !== $other->parser_state ||
+				$this->state->insertion_mode !== $other->state->insertion_mode ||
+				( '#text' === $this->get_token_name() && $this->get_modifiable_text() !== $other->get_modifiable_text() )
+			) {
+				return false;
+			}
+
+			if ( self::STATE_COMPLETE !== $this->parser_state ) {
+				$here  = $this->bookmarks[ $this->state->current_token->bookmark_name ];
+				$there = $other->bookmarks[ $other->state->current_token->bookmark_name ];
+				if ( $here->start + $delta !== $there->start || $here->length !== $there->length ) {
+					return false;
+				}
+			}
+
+			$has_more = $this->next_token();
+			if ( $has_more !== $other->next_token() ) {
+				return false;
+			}
+		} while ( $has_more );
+
+		return (
+			null === $this->last_error &&
+			null === $other->last_error &&
+			! $this->paused_at_incomplete_token() &&
+			! $other->paused_at_incomplete_token()
+		);
 	}
 
 	/**
