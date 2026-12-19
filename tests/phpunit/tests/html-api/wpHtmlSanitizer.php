@@ -159,6 +159,8 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				'<div><template for="m">one</template></div>',
 				array( 'removeProcessingInstructions' => array( 'marker', 'start' ) ),
 			),
+			'noscript parent closed'        => array( '<div><noscript></div><b>y</b>', '<div></div><b>y</b>' ),
+			'noscript closer in comment'    => array( '<noscript><!--</noscript><b>x</b>-->', '' ),
 			'remove noscript directly'      => array(
 				'<noscript><p>one</p></noscript>two',
 				'two',
@@ -318,6 +320,42 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Compare element names and namespaces after parsing the output with two HTML parsers.
+	 *
+	 * @requires PHP >= 8.4
+	 */
+	public function test_fragment_elements_match_dom(): void {
+		if ( ! class_exists( Dom\HTMLDocument::class ) || ! class_exists( Dom\AdjacentPosition::class ) ) {
+			$this->markTestSkipped( 'The DOM extension is required to reparse HTML.' );
+		}
+
+		$namespaces = array(
+			'html' => 'http://www.w3.org/1999/xhtml',
+			'svg'  => 'http://www.w3.org/2000/svg',
+			'math' => 'http://www.w3.org/1998/Math/MathML',
+		);
+		foreach ( self::data_fragments() as $case => $args ) {
+			$html = WP_HTML_Sanitizer::sanitize( $args[0], $args[2] ?? 'default' );
+			$this->assertNotNull( $html, $case );
+
+			// A traversal of the document omits the separate template contents.
+			if ( str_contains( $html, '<template' ) ) {
+				continue;
+			}
+
+			$body = Dom\HTMLDocument::createFromString( '<!DOCTYPE html><body>' )->body;
+			$body->insertAdjacentHTML( Dom\AdjacentPosition::BeforeEnd, $html );
+			$processor = WP_HTML_Processor::create_fragment( $html );
+			foreach ( $body->getElementsByTagName( '*' ) as $element ) {
+				$this->assertTrue( $processor->next_tag(), $case );
+				$this->assertSame( $element->nodeName, $processor->get_qualified_tag_name(), $case );
+				$this->assertSame( $element->lookupNamespaceURI( null ), $namespaces[ $processor->get_namespace() ], $case );
+			}
+			$this->assertFalse( $processor->next_tag(), $case );
+		}
+	}
+
+	/**
 	 * The fragment has two context elements, HTML and BODY.
 	 */
 	public function test_nesting_limit_applies_to_output(): void {
@@ -412,6 +450,14 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'implied element on reparse'   => array(
 				'<table><tr><td>x',
 				array( 'replaceWithChildrenElements' => array( 'tbody' ) ),
+			),
+			'unwrap button inside p'       => array(
+				'<p><button><div>x</div></button></p>',
+				array( 'replaceWithChildrenElements' => array( 'button' ) ),
+			),
+			'removed annotation encoding'  => array(
+				'<math><annotation-xml encoding="text/html"><div>x</div></annotation-xml></math>',
+				array( 'attributes' => array() ),
 			),
 			'changed markup on reparse'    => array(
 				'<svg><desc><p>x</p></desc></svg>',

@@ -11,9 +11,17 @@
  */
 class Tests_HtmlApi_WpHtmlSanitizerPolicy extends WP_UnitTestCase {
 	/**
+	 * Compare the indexed rules so that the order of entries is immaterial.
+	 */
+	public function test_default_configuration_matches_web_platform_tests(): void {
+		$json = file_get_contents( DIR_TESTDATA . '/web-platform-tests/sanitizer-default-config.json' );
+		$this->assertEquals( new WP_HTML_Sanitizer_Config( json_decode( $json, true ) ), new WP_HTML_Sanitizer_Config() );
+	}
+
+	/**
 	 * Checks the scope of per-element attributes in the default configuration.
 	 */
-	public function test_default_attribute_scope() {
+	public function test_default_attribute_scope(): void {
 		$config = new WP_HTML_Sanitizer_Config();
 		$html   = WP_HTML_Sanitizer_Policy::HTML_NAMESPACE;
 		$svg    = WP_HTML_Sanitizer_Policy::SVG_NAMESPACE;
@@ -30,7 +38,7 @@ class Tests_HtmlApi_WpHtmlSanitizerPolicy extends WP_UnitTestCase {
 	/**
 	 * The baseline excludes script-capable elements by namespace.
 	 */
-	public function test_baseline_elements() {
+	public function test_baseline_elements(): void {
 		foreach ( array( 'base', 'embed', 'frame', 'iframe', 'object', 'script' ) as $name ) {
 			$this->assertFalse( WP_HTML_Sanitizer_Policy::allows_element( $name, WP_HTML_Sanitizer_Policy::HTML_NAMESPACE ), $name );
 		}
@@ -50,14 +58,14 @@ class Tests_HtmlApi_WpHtmlSanitizerPolicy extends WP_UnitTestCase {
 	 * @param string      $value             Decoded value.
 	 * @param bool        $allowed           Whether to keep this attribute.
 	 */
-	public function test_attribute_rules( $element, $element_namespace, $name, $namespace_uri, $value, $allowed ) {
+	public function test_attribute_rules( $element, $element_namespace, $name, $namespace_uri, $value, $allowed ): void {
 		$this->assertSame( $allowed, WP_HTML_Sanitizer_Policy::allows_attribute( $element, $element_namespace, $name, $namespace_uri, $value ) );
 	}
 
 	/**
 	 * @return array[] Attribute cases.
 	 */
-	public static function data_attribute_rules() {
+	public static function data_attribute_rules(): array {
 		$html   = WP_HTML_Sanitizer_Policy::HTML_NAMESPACE;
 		$svg    = WP_HTML_Sanitizer_Policy::SVG_NAMESPACE;
 		$math   = WP_HTML_Sanitizer_Policy::MATHML_NAMESPACE;
