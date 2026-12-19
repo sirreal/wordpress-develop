@@ -122,7 +122,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Incomplete original content'                => array( '<div><span title="', 'DIV', 'new' ),
 			'CDATA at an SVG integration point'          => array( '<div>x</div><p>after</p>', 'DIV', '<svg><title><![CDATA[x></title></svg>' ),
 			'CDATA in existing MathML'                   => array( '<div><math><mi><![CDATA[x></mi></math></div><p>after</p>', 'DIV', 'new' ),
-			'Change a newline after the target'          => array( "<p><svg><listing>\nX", 'P', '' ),
+			'Change the parsed text after the target'    => array( "<p><svg><listing>\nX", 'P', '' ),
 			'CDATA before the target'                    => array( '<svg><desc><![CDATA[x></desc></svg><div>x</div><p>after</p>', 'DIV', 'new' ),
 			'Change the owner of a later input'          => array( '<div>x</div><input>', 'DIV', '<form>' ),
 			'Unsupported reconstruction after target'    => array( '<div><b><span>x</span></div>after', 'SPAN', '<b><b><b>y</b></b></b>' ),
@@ -506,6 +506,209 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'DIV' ) );
 		$this->assertFalse( $p->set_inner_html( 'new' ) );
 		$this->assertSame( '<div>y</div><noscript>n</noscript><div>z</div>', $p->get_updated_html() );
+	}
+
+	/**
+	 * A following NOSCRIPT can hide differences in the frameset-ok flag.
+	 */
+	public function test_rejects_uncertain_frameset_after_noscript(): void {
+		$html = '<!doctype html><div>x</div><noscript>y</noscript><frameset></frameset>';
+		$p    = WP_HTML_Processor::create_full_parser( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( '' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+		$this->assertTrue( $p->set_inner_html( 'new' ) );
+	}
+
+	/**
+	 * A template must stay in the same insertion mode until the target.
+	 */
+	public function test_rejects_uncertain_template_context(): void {
+		$html = '<template></br><td><span>x</span></td></template>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'SPAN' ) );
+		$this->assertFalse( $p->set_inner_html( '</td><td>y' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * A marker left after closing the cell can hide an enclosing link.
+	 */
+	public function test_compares_formatting_markers_after_implied_object_end(): void {
+		$html = '<a href=1><table><tr><td>x</td></tr></table><a href=2>z</a>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'TD' ) );
+		$this->assertFalse( $p->set_inner_html( '<object>' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+		$this->assertTrue( $p->set_inner_html( '<object></object>' ) );
+	}
+
+	/**
+	 * Parser errors and incomplete tokens do not establish equality.
+	 *
+	 * @dataProvider data_unverified_suffix
+	 *
+	 * @param string $suffix Input following the target.
+	 */
+	public function test_requires_success_when_comparing_through_eof( string $suffix ): void {
+		$html = '<!doctype html><div>x</div>' . $suffix;
+		$p    = WP_HTML_Processor::create_full_parser( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( ' ' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+		$this->assertNull( $p->get_last_error() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_unverified_suffix(): array {
+		return array(
+			'Adoption'       => array( '<a><section></a>' ),
+			'Reconstruction' => array( '<p><b></p><span></span>' ),
+			'Incomplete'     => array( '<i' ),
+		);
+	}
+
+	/**
+	 * The opener can keep its byte position and path but change namespace.
+	 *
+	 * @dataProvider data_changed_ancestor_namespace
+	 *
+	 * @param string $replacement Proposed child markup.
+	 */
+	public function test_revalidates_same_length_ancestor_edit( string $replacement ): void {
+		$p = WP_HTML_Processor::create_fragment( '<div>a</div><math><annotation-xml encoding="text/html"><section>x</section></annotation-xml></math>' );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertTrue( $p->set_inner_html( 'b' ) );
+		$this->assertTrue( $p->next_tag( 'ANNOTATION-XML' ) );
+		$this->assertTrue( $p->set_attribute( 'encoding', 'text/xhtm' ) );
+		$this->assertTrue( $p->next_tag( 'SECTION' ) );
+		$this->assertFalse( $p->set_inner_html( $replacement ) );
+		$this->assertSame( '<div>b</div><math><annotation-xml encoding="text/xhtm"><section>x</section></annotation-xml></math>', $p->get_updated_html() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_changed_ancestor_namespace(): array {
+		return array(
+			'Same text in either namespace' => array( 'z' ),
+			'Exit foreign content'          => array( '<p>z</p>' ),
+		);
+	}
+
+	/**
+	 * Repeated formatting elements can evict an entry outside the target.
+	 */
+	public function test_rejects_possible_formatting_eviction(): void {
+		$p = WP_HTML_Processor::create_fragment( '<b><ul><li><b x>T</li></ul></b><p>z' );
+		$this->assertTrue( $p->next_tag( 'B' ) );
+		$this->assertTrue( $p->next_tag( 'B' ) );
+		$this->assertTrue( $p->set_inner_html( '<b>y</b>' ) );
+		$this->assertFalse( $p->set_inner_html( '<b><b><b>y</b></b></b>' ) );
+		$this->assertSame( '<b><ul><li><b x><b>y</b></li></ul></b><p>z', $p->get_updated_html() );
+	}
+
+	/**
+	 * The current children can also affect formatting outside the target.
+	 */
+	public function test_rejects_removing_possible_formatting_eviction(): void {
+		$html = '<b><ul><li><b x><b><b><b>y</b></b></b></li></ul></b><p>z';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'B' ) );
+		$this->assertTrue( $p->next_tag( 'B' ) );
+		$this->assertFalse( $p->set_inner_html( 'T' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * A marker can remain after the target closes.
+	 */
+	public function test_rejects_stale_marker_after_template(): void {
+		$p = WP_HTML_Processor::create_fragment( '<em><template></template></em>x' );
+		$this->assertTrue( $p->next_tag( 'TEMPLATE' ) );
+		$this->assertFalse( $p->set_inner_html( '<td>' ) );
+		$this->assertNull( $p->get_last_error() );
+	}
+
+	/**
+	 * An incomplete token cannot close an element at the preceding end tag.
+	 */
+	public function test_incomplete_token_after_last_child(): void {
+		$p = WP_HTML_Processor::create_fragment( '<div><p>a</p><i' );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( 'z' ) );
+		$this->assertSame( '<div><p>a</p><i', $p->get_updated_html() );
+	}
+
+	/**
+	 * A child cannot clear a formatting reference from the prefix.
+	 */
+	public function test_protects_formatting_outside_the_open_stack(): void {
+		$p = WP_HTML_Processor::create_fragment( '<p><nobr><div></nobr></div>' );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( '' ) );
+		$this->assertSame( '<p><nobr><div></nobr></div>', $p->get_updated_html() );
+	}
+
+	/**
+	 * A marker left in the list can affect formatting after the target.
+	 */
+	public function test_rejects_marker_that_changes_later_formatting(): void {
+		$html = '<b><table><tr><td>a</td></tr></table><ul><li><b x><b><b><b>y</b></b></b></li></ul></b><p>z';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'TD' ) );
+		$this->assertFalse( $p->set_inner_html( '<object>q' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * A template before an implied BODY can affect frameset eligibility.
+	 */
+	public function test_rejects_uncertain_frameset_after_head_template(): void {
+		$html = '<!doctype html><head><template></template></head><div>x</div><frameset></frameset>';
+		$p    = WP_HTML_Processor::create_full_parser( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( '' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * Later formatting can depend on a marker after a cell or template closes.
+	 *
+	 * @dataProvider data_formatting_after_marker
+	 *
+	 * @param string $html        Input fragment.
+	 * @param string $target      Target tag.
+	 * @param string $replacement Proposed contents.
+	 */
+	public function test_checks_formatting_after_marker( string $html, string $target, string $replacement ): void {
+		$p = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( $target ) );
+		$this->assertFalse( $p->set_inner_html( $replacement ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_formatting_after_marker(): array {
+		return array(
+			'After a cell'     => array( '<b><table><tr><td>T</td></tr></table><b><b><b></b></b></b><ul><li><b x>T</li></ul></b><p>z', 'TD', '<object>' ),
+			'After a template' => array( '<b><template>a</template><p><b><b><b>y</b></b></p></b>z', 'TEMPLATE', '<td>q' ),
+		);
+	}
+
+	/**
+	 * A frameset can remove the target even when both parses agree.
+	 */
+	public function test_rejects_target_missing_with_scripting_enabled(): void {
+		$html = '<!doctype html><div></div><noscript>y</noscript><frameset></frameset>';
+		$p    = WP_HTML_Processor::create_full_parser( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( ' ' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
 	}
 }
 

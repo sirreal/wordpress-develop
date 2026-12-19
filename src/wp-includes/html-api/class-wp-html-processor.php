@@ -2413,6 +2413,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		 * > Insert an HTML element for a "body" start tag token with no attributes.
 		 */
 		after_head_anything_else:
+		// An implicit BODY can re-enable framesets after a TEMPLATE in HEAD.
+		if ( $this->checking_inner_html && ! $this->state->frameset_ok && false !== stripos( $this->html, '<frameset' ) ) {
+			$this->bail( 'Cannot verify frameset eligibility at an implicit BODY.' );
+		}
+
 		$this->insert_virtual_node( 'BODY' );
 		$this->state->insertion_mode = WP_HTML_Processor_State::INSERTION_MODE_IN_BODY;
 		return $this->step( self::REPROCESS_CURRENT_NODE );
@@ -3049,7 +3054,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 				$this->reconstruct_active_formatting_elements();
 				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->push_active_formatting_element();
 				return true;
 
 			/*
@@ -3070,7 +3075,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			case '+U':
 				$this->reconstruct_active_formatting_elements();
 				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->push_active_formatting_element();
 				return true;
 
 			/*
@@ -3086,7 +3091,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				}
 
 				$this->insert_html_element( $this->state->current_token );
-				$this->state->active_formatting_elements->push( $this->state->current_token );
+				$this->push_active_formatting_element();
 				return true;
 
 			/*
@@ -4382,6 +4387,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$op_sigil   = '#tag' === $token_type ? ( $is_closer ? '-' : '+' ) : '';
 		$op         = "{$op_sigil}{$token_name}";
 
+		// Only the in-body rules can treat a BR end tag as a start tag.
+		if (
+			$this->checking_inner_html &&
+			'+BR' === $op &&
+			'/' === $this->html[ $this->bookmarks[ $this->state->current_token->bookmark_name ]->start + 1 ]
+		) {
+			$this->bail( 'Cannot verify a BR end tag in template contents.' );
+		}
+
 		switch ( $op ) {
 			/*
 			 * > A character token
@@ -5509,14 +5523,19 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * implied by the end of the document. HTML, BODY, FRAMESET and foreign
 	 * integration points are unsupported. The processor also refuses edits
 	 * in or after NOSCRIPT, where scripting can change the parse, and edits
-	 * in a SELECT when the document might use SELECTEDCONTENT. Stray HTML
-	 * and BODY tags before the element can also prevent verification.
+	 * in a SELECT when the document might use SELECTEDCONTENT. Unsupported
+	 * markup before or after the target can also prevent verification.
 	 *
 	 * Use set_modifiable_text() for text in SCRIPT, STYLE, TEXTAREA and TITLE.
 	 *
 	 * Forward edits reuse a verified prefix and can skip an unchanged suffix.
-	 * Each edit can still copy the whole document. Unsupported markup
-	 * even after the matched element can prevent an edit.
+	 * A backward edit or an intervening attribute or text change requires
+	 * a fresh parse. Each edit can copy the whole document, so a series
+	 * of edits can take quadratic time.
+	 *
+	 * Verification covers tree structure in this parsing context. It does
+	 * not cover the effects of scripts, styles, URLs or duplicate IDs.
+	 * The processor may refuse safe edits involving repeated formatting.
 	 *
 	 * If the processor cannot verify that the surrounding tree stays the
 	 * same, it returns false and leaves the contents intact. Inserting a DIV
@@ -5527,8 +5546,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * seeking to a bookmark that might have been released.
 	 *
 	 * The parser treats the supplied bytes as part of the document. For
-	 * example, it skips the first newline after a PRE or LISTING start tag
-	 * read in the HTML namespace.
+	 * example, when the tokenizer is in the HTML namespace, it skips the
+	 * first newline after a PRE or LISTING start tag.
 	 *
 	 * This method does not sanitize the supplied HTML.
 	 *
@@ -5867,7 +5886,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 		return array(
 			$this->breadcrumbs,
-			count( $this->bookmarks ),
 			$state->insertion_mode,
 			$state->stack_of_template_insertion_modes,
 			$state->encoding,
@@ -5895,6 +5913,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return bool Whether both parsers produce the same tree from this point on.
 	 */
 	private function has_same_remaining_tree( WP_HTML_Processor $other, int $end, bool $verified ): bool {
+		// A later FRAMESET can replace the body, removing the target in either document.
+		if ( null === $this->context_node && ( $this->state->frameset_ok || $other->state->frameset_ok ) ) {
+			$last_frameset = strripos( $this->html, '<frameset' );
+			if ( false !== $last_frameset && $last_frameset >= $end ) {
+				return false;
+			}
+		}
+
 		$delta         = strlen( $other->html ) - strlen( $this->html );
 		$compare_state = true;
 
@@ -5921,26 +5947,33 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				}
 			}
 
-			if (
-				$compare_state &&
-				empty( $this->element_queue ) &&
-				empty( $other->element_queue ) &&
-				$this->has_same_tokenizer_state( $other, $delta ) &&
-				$this->continuation_state( $end ) === $other->continuation_state( $end + $delta )
-			) {
-				if ( $verified ) {
-					return true;
+			if ( $compare_state && empty( $this->element_queue ) && empty( $other->element_queue ) ) {
+				$compare_state = false;
+				if (
+					! $this->has_same_tokenizer_state( $other, $delta ) ||
+					$this->continuation_state( $end ) !== $other->continuation_state( $end + $delta )
+				) {
+					// The suffix needs the same containment checks until both parses finish.
+					$this->checking_inner_html  = true;
+					$other->checking_inner_html = true;
+				} elseif ( count( $this->bookmarks ) === count( $other->bookmarks ) ) {
+					// Bookmark capacity can affect whether a later token fails.
+					if ( $verified ) {
+						return true;
+					}
+					while ( $this->next_token() ) {
+						continue;
+					}
+					return null === $this->last_error && self::STATE_COMPLETE === $this->parser_state;
 				}
-
-				while ( $this->next_token() ) {
-					continue;
-				}
-				return null === $this->last_error && self::STATE_COMPLETE === $this->parser_state;
 			}
 
-			// Compare events through EOF if the states differ once both queues drain.
-			$compare_state = $compare_state && ( ! empty( $this->element_queue ) || ! empty( $other->element_queue ) );
-			$has_more      = $this->next_token();
+			// Scripting can change the effect of NOSCRIPT on the remaining tree.
+			if ( $this->checking_inner_html && 'NOSCRIPT' === $this->get_tag() ) {
+				return false;
+			}
+
+			$has_more = $this->next_token();
 			if ( $has_more !== $other->next_token() ) {
 				return false;
 			}
@@ -6478,6 +6511,31 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		}
 
 		return $this->state->stack_of_open_elements->current_node();
+	}
+
+	/**
+	 * Adds the current token to the list of active formatting elements.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @throws WP_HTML_Unsupported_Exception When an edit could evict a formatting entry.
+	 */
+	private function push_active_formatting_element(): void {
+		$token = $this->state->current_token;
+		if ( $this->checking_inner_html && $this->state->active_formatting_elements->count() >= 3 ) {
+			// The Noah's Ark clause can remove the earliest of three matching entries.
+			$matches = 0;
+			foreach ( $this->state->active_formatting_elements->walk_up() as $entry ) {
+				if ( 'marker' === $entry->node_name ) {
+					break;
+				}
+				if ( $entry->node_name === $token->node_name && 3 === ++$matches ) {
+					$this->bail( 'Cannot verify repeated formatting elements.' );
+				}
+			}
+		}
+
+		$this->state->active_formatting_elements->push( $token );
 	}
 
 	/**
