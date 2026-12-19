@@ -79,3 +79,18 @@ same source range replace one another and adds URL/string regression coverage.
 The post-fix 20,000-case run found no additional invariant failure. This is a
 baseline, not evidence of full correctness: see the oracle limitations in
 `README.md`.
+
+## Run run-20261218-184302 (2026-12-18, 2 lanes × 7,200 s, head 0ffe6c4a63)
+
+8,792,200 seeds (lane 1: 1 to 4,398,000; lane 2: 100,000,001 to 104,394,200). 0 crashes. 13 failures, all `serialize-declaration-roundtrip-mismatch`, one cause.
+
+`serialize_declaration()` is not idempotent when a value has a `\` delim followed by whitespace and then a block that the end of input closes:
+
+| Input | `get_value()` | Pass 1 | Pass 2 |
+|---|---|---|---|
+| `color:{\` LF `}` | `{\` LF ` }` | `color: {\` LF ` };` | same |
+| `color:{\` LF | `{\` LF `}` | `color: {\` LF `};` | `color: {\` LF ` };` |
+
+With the explicit closer, the whitespace token after `\` is kept and serialized as LF then a space. Closed at end of input, the whitespace is trimmed before the added closer, and the serializer writes LF after the `\` so it stays a delim. Reading that output back turns the LF into a whitespace token, which pass 2 writes as an added space. Pass 2 is stable. Only whitespace differs. Also reproduced with `(` and with an unclosed comment after the LF. Seeds: 603704, 696168, 1066285, 1390570, 1950208, 2046964, 3631124, 3838357, 102104864, 102296745, 102476038, 102916540, 103593412.
+
+The token round trip, builder and mutation checks reported nothing.
