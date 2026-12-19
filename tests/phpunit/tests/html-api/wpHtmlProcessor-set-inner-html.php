@@ -252,6 +252,19 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The first newline in PRE remains in the source and is skipped when reading text.
+	 */
+	public function test_reads_text_after_leading_newline_in_pre(): void {
+		$processor = WP_HTML_Processor::create_fragment( '<pre>old</pre>' );
+		$this->assertTrue( $processor->next_tag( 'PRE' ) );
+		$this->assertTrue( $processor->set_inner_html( "\nX" ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( '', $processor->get_modifiable_text() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'X', $processor->get_modifiable_text() );
+	}
+
+	/**
 	 * Seeking back from PRE must not cause an unrelated newline to be skipped.
 	 */
 	public function test_newline_in_replacement_after_seeking_back_from_pre(): void {

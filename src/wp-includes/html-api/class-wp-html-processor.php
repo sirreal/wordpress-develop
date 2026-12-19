@@ -5469,7 +5469,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * implied by the end of the document. HTML, BODY, FRAMESET and foreign
 	 * integration points are unsupported. The processor also refuses edits
 	 * in or after NOSCRIPT, where scripting can change the parse, and edits
-	 * in a SELECT when the document might use SELECTEDCONTENT.
+	 * in a SELECT when the document might use SELECTEDCONTENT. Stray HTML
+	 * and BODY tags before the element can also prevent verification.
 	 *
 	 * Use set_modifiable_text() for text in SCRIPT, STYLE, TEXTAREA and TITLE.
 	 *
@@ -5486,7 +5487,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * seeking to a bookmark that might have been released.
 	 *
 	 * The parser treats the supplied bytes as part of the document. For
-	 * example, it skips the first newline after a PRE or LISTING start tag.
+	 * example, in HTML content it skips the first newline after a PRE or
+	 * LISTING start tag.
 	 *
 	 * This method does not sanitize the supplied HTML.
 	 *
@@ -5548,16 +5550,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			return false;
 		}
 
-		// A bookmark on the start tag ends before any inserted bytes, even for an empty element.
-		foreach ( $this->bookmarks as $name => $bookmark ) {
-			if ( $bookmark->start >= $end ) {
-				$bookmark->start += $new_end - $end;
-			} elseif ( $bookmark->start >= $start ) {
-				unset( $this->bookmarks[ $name ] );
-			}
-		}
-
-		$this->html = $updated;
+		parent::apply_inner_html_update( $updated, $start, $end );
 		return true;
 	}
 
