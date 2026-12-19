@@ -47,6 +47,15 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Implied end tags inside the target' => array( '<div>x</div>', 'DIV', '<p>one<p>two', '<div><p>one<p>two</div>' ),
 			'Apparent end tag in a comment'      => array( '<div><!-- </div> -->old</div>', 'DIV', 'new', '<div>new</div>' ),
 			'Apparent end tag in text'           => array( '<div>x</div>', 'DIV', '<textarea></div></textarea>', '<div><textarea></div></textarea></div>' ),
+			'Formatting inside a link'           => array( '<a href="/">old</a>', 'A', '<em>text</em>', '<a href="/"><em>text</em></a>' ),
+			'Self-closing child in SVG'          => array( '<svg><g></g></svg>', 'SVG', '<path />', '<svg><path /></svg>' ),
+			'Ignored BODY in a template'         => array( '<div>x</div>', 'DIV', '<template><body lang=en></template>', '<div><template><body lang=en></template></div>' ),
+			'Implied end of a table cell'        => array(
+				'<table><tr><td>old<td>second</table>',
+				'TD',
+				'<b>first</b>',
+				'<table><tr><td><b>first</b><td>second</table>',
+			),
 			'Implied table body'                 => array( '<table></table>', 'TABLE', '<tr><td>x</td></tr>', '<table><tr><td>x</td></tr></table>' ),
 		);
 	}
@@ -86,6 +95,12 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Remove formatting from following text'      => array( '<div><b>x</div>after', 'DIV', 'new' ),
 			'Ignore a following form'                    => array( '<div>x</div><form></form>', 'DIV', '<form>' ),
 			'Allow a previously ignored form'            => array( '<div><form></div><form></form>', 'DIV', 'new' ),
+			'Clear an out-of-scope form pointer'         => array(
+				'<form><table><tr><td>x</td></tr></table><form id=second></form>',
+				'TD',
+				'</form>',
+			),
+			'Incomplete markup after the target'         => array( '<div>x</div><i', 'DIV', 'new' ),
 			'End an ancestor form'                       => array( '<form><div>x</div><input></form>', 'DIV', '</form>' ),
 			'Consume following markup in a comment'      => array( '<div>x</div><p>after</p>', 'DIV', '<!--' ),
 			'Consume the end tag in an attribute'        => array( '<div>x</div><p>after</p>', 'DIV', '<span title="' ),
