@@ -77,17 +77,17 @@ final class WP_HTML_Sanitizer {
 	 * into foreign content, SELECT, TABLE, an attribute or a raw text element.
 	 *
 	 * The sanitizer rejects foreign content inside HTML SELECT because older
-	 * parsers handle it differently. It removes the FOR attribute from HTML
-	 * templates when the original parent is absent or the configuration permits
-	 * marker or start processing instructions. Only these instructions can
-	 * identify a patch target in the fragment. Templates at the fragment root
-	 * or whose parent was unwrapped also lose the shadowrootmode attribute.
+	 * parsers handle it differently. It removes both `shadowrootmode` and `for`
+	 * from HTML templates at the fragment root or under an unwrapped parent.
+	 * It also removes `for` from other HTML templates if the configuration permits
+	 * `marker` or `start` processing instructions, which can identify patch targets.
 	 *
 	 * The processor parses NOSCRIPT with scripting disabled. Removing it can
 	 * discard more or less content than a scripting-enabled browser would.
 	 * The sanitizer rejects retained or unwrapped NOSCRIPT and some misnested
-	 * formatting elements. Discard the fragment on null. An empty string is a
-	 * successful result.
+	 * formatting elements. Reparsing cannot detect differences in leading
+	 * newlines after leaving foreign content or in how misnested forms are handled.
+	 * Discard the fragment on null. An empty string is a successful result.
 	 *
 	 * Input may nest up to 1024 elements, including those the sanitizer removes.
 	 * Browsers can flatten deeply nested trees, so output may nest up to 512

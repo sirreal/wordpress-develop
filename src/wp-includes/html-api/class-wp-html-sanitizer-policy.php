@@ -16,10 +16,41 @@
  * @link https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitization-constants
  */
 final class WP_HTML_Sanitizer_Policy {
-	const HTML_NAMESPACE   = 'http://www.w3.org/1999/xhtml';
+	/**
+	 * HTML namespace URI.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @var string
+	 */
+	const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+	/**
+	 * MathML namespace URI.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @var string
+	 */
 	const MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML';
-	const SVG_NAMESPACE    = 'http://www.w3.org/2000/svg';
-	const XLINK_NAMESPACE  = 'http://www.w3.org/1999/xlink';
+
+	/**
+	 * SVG namespace URI.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @var string
+	 */
+	const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+	/**
+	 * XLink namespace URI.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @var string
+	 */
+	const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
 
 	/**
 	 * Checks the element against the built-in safe baseline.

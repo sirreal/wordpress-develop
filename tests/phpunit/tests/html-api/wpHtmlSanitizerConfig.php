@@ -108,14 +108,23 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Reject persistence when writing an instance to a cache.
+	 */
+	public function test_configuration_cannot_be_serialized(): void {
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'should never be serialized' );
+		serialize( new WP_HTML_Sanitizer_Config() );
+	}
+
+	/**
 	 * Unserialization bypasses constructor validation.
 	 */
 	public function test_configuration_cannot_be_unserialized(): void {
-		$config = new WP_HTML_Sanitizer_Config();
+		$serialized = 'O:24:"WP_HTML_Sanitizer_Config":1:{s:32:"' . "\0WP_HTML_Sanitizer_Config\0config" . '";a:0:{}}';
 
 		$this->expectException( LogicException::class );
 		$this->expectExceptionMessage( 'should never be unserialized' );
-		unserialize( serialize( $config ) );
+		unserialize( $serialized );
 	}
 
 	/**
@@ -330,6 +339,14 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 			'name'             => 'a',
 			'removeAttributes' => array( 'title' ),
 		);
+		$later_allow  = array(
+			'name'       => 'a',
+			'attributes' => array( 'title', 'href' ),
+		);
+		$later_remove = array(
+			'name'             => 'a',
+			'removeAttributes' => array( 'title', 'href' ),
+		);
 		$svg          = array(
 			'name'      => 'svg',
 			'namespace' => 'http://www.w3.org/2000/svg',
@@ -433,21 +450,21 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 					'elements'       => array(),
 					'removeElements' => array(),
 				),
-				'Cannot specify both',
+				'Cannot specify both elements and removeElements',
 			),
 			'both attribute lists'            => array(
 				array(
 					'attributes'       => array(),
 					'removeAttributes' => array(),
 				),
-				'Cannot specify both',
+				'Cannot specify both attributes and removeAttributes',
 			),
 			'both target lists'               => array(
 				array(
 					'processingInstructions'       => array(),
 					'removeProcessingInstructions' => array(),
 				),
-				'Cannot specify both',
+				'Cannot specify both processingInstructions and removeProcessingInstructions',
 			),
 			'HTML root'                       => array( array( 'replaceWithChildrenElements' => array( 'html' ) ), 'Cannot replace a root element' ),
 			'SVG root'                        => array( array( 'replaceWithChildrenElements' => array( $svg ) ), 'Cannot replace a root element' ),
@@ -465,6 +482,38 @@ class Tests_HtmlApi_WpHtmlSanitizerConfig extends WP_UnitTestCase {
 					'replaceWithChildrenElements' => array( 'a' ),
 				),
 				'Cannot replace a root element or a listed element',
+			),
+			'later unwrap conflict'           => array(
+				array(
+					'elements'                    => array( 'a' ),
+					'replaceWithChildrenElements' => array( 'p', 'a' ),
+				),
+				'replaceWithChildrenElements[1]',
+			),
+			'later local allow conflict'      => array(
+				array(
+					'elements'   => array( 'p', $later_allow ),
+					'attributes' => array( 'href' ),
+				),
+				'elements[1][attributes][1]',
+			),
+			'later local removal conflict'    => array(
+				array(
+					'elements'   => array( 'p', $later_remove ),
+					'attributes' => array( 'title' ),
+				),
+				'elements[1][removeAttributes][1]',
+			),
+			'later duplicate removal'         => array(
+				array(
+					'elements'         => array( 'p', $later_remove ),
+					'removeAttributes' => array( 'href' ),
+				),
+				'elements[1][removeAttributes][1]',
+			),
+			'later list conflict'             => array(
+				array( 'elements' => array( 'p', $local_allow + $local_remove ) ),
+				'elements[1][attributes] and elements[1][removeAttributes]',
 			),
 			'data without allow list'         => array( array( 'dataAttributes' => false ), 'dataAttributes requires an attributes list' ),
 			'duplicate data attribute'        => array(

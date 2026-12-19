@@ -10,6 +10,9 @@
 /**
  * Validates a SanitizerConfig dictionary and indexes its lists by namespace and local name.
  *
+ * Arrays use the safe defaults of a SanitizerConfig dictionary passed to setHTML().
+ * The browser's Sanitizer constructor uses permissive defaults.
+ *
  * Reuse instances in memory only. To persist a configuration, store the original array.
  *
  * @since 7.3.0
@@ -84,6 +87,17 @@ final class WP_HTML_Sanitizer_Config {
 
 		self::validate( $index );
 		$this->config = $index;
+	}
+
+	/**
+	 * Prevents storing a compiled configuration that cannot be restored.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @throws LogicException Always.
+	 */
+	public function __serialize(): array {
+		throw new LogicException( __CLASS__ . ' should never be serialized. Store the original array instead.' );
 	}
 
 	/**
@@ -208,20 +222,26 @@ final class WP_HTML_Sanitizer_Config {
 	 * @throws InvalidArgumentException If lists conflict or include redundant entries.
 	 */
 	private static function validate( array $config ): void {
-		if ( isset( $config['elements'], $config['removeElements'] ) ||
-			isset( $config['attributes'], $config['removeAttributes'] ) ||
-			isset( $config['processingInstructions'], $config['removeProcessingInstructions'] )
-		) {
-			throw new InvalidArgumentException( 'Cannot specify both an allow list and a remove list for the same item type.' );
+		$pairs = array(
+			'elements'               => 'removeElements',
+			'attributes'             => 'removeAttributes',
+			'processingInstructions' => 'removeProcessingInstructions',
+		);
+		foreach ( $pairs as $allow => $remove ) {
+			if ( isset( $config[ $allow ], $config[ $remove ] ) ) {
+				throw new InvalidArgumentException( "Cannot specify both $allow and $remove." );
+			}
 		}
 
-		$unwrap = $config['replaceWithChildrenElements'] ?? array();
-		if ( isset( $unwrap[ self::key( 'html', WP_HTML_Sanitizer_Policy::HTML_NAMESPACE ) ] ) ||
-			isset( $unwrap[ self::key( 'svg', WP_HTML_Sanitizer_Policy::SVG_NAMESPACE ) ] ) ||
-			isset( $unwrap[ self::key( 'math', WP_HTML_Sanitizer_Policy::MATHML_NAMESPACE ) ] ) ||
-			array_intersect_key( $unwrap, $config['elements'] ?? $config['removeElements'] ?? array() )
-		) {
-			throw new InvalidArgumentException( 'Cannot replace a root element or a listed element with its children.' );
+		$roots = array(
+			self::key( 'html', WP_HTML_Sanitizer_Policy::HTML_NAMESPACE ),
+			self::key( 'svg', WP_HTML_Sanitizer_Policy::SVG_NAMESPACE ),
+			self::key( 'math', WP_HTML_Sanitizer_Policy::MATHML_NAMESPACE ),
+		);
+		foreach ( array_keys( $config['replaceWithChildrenElements'] ?? array() ) as $position => $key ) {
+			if ( in_array( $key, $roots, true ) || isset( $config['elements'][ $key ] ) || isset( $config['removeElements'][ $key ] ) ) {
+				throw new InvalidArgumentException( "Cannot replace a root element or a listed element with its children at replaceWithChildrenElements[$position]." );
+			}
 		}
 
 		if ( isset( $config['dataAttributes'] ) && ! isset( $config['attributes'] ) ) {
@@ -229,18 +249,23 @@ final class WP_HTML_Sanitizer_Config {
 		}
 
 		$global = $config['attributes'] ?? $config['removeAttributes'] ?? array();
-		foreach ( $config['elements'] ?? array() as $element ) {
-			$allowed = $element['attributes'] ?? array();
-			$removed = $element['removeAttributes'] ?? array();
-			if ( array_intersect_key( $allowed, $global ) ) {
-				throw new InvalidArgumentException( 'A locally allowed attribute cannot appear in a global list.' );
+		foreach ( array_values( $config['elements'] ?? array() ) as $i => $element ) {
+			if ( ! isset( $config['attributes'] ) && isset( $element['attributes'], $element['removeAttributes'] ) ) {
+				throw new InvalidArgumentException( "Conflicting attribute lists at elements[$i][attributes] and elements[$i][removeAttributes]." );
 			}
-			if ( isset( $config['attributes'] ) ) {
-				if ( array_diff_key( $removed, $global ) ) {
-					throw new InvalidArgumentException( 'Locally removed attributes must be in the global allow list.' );
+
+			foreach ( array_keys( $element['attributes'] ?? array() ) as $j => $key ) {
+				if ( isset( $global[ $key ] ) ) {
+					throw new InvalidArgumentException( "A locally allowed attribute at elements[$i][attributes][$j] cannot appear in a global list." );
 				}
-			} elseif ( isset( $element['attributes'], $element['removeAttributes'] ) || array_intersect_key( $removed, $global ) ) {
-				throw new InvalidArgumentException( 'Conflicting attribute lists with removeAttributes.' );
+			}
+			foreach ( array_keys( $element['removeAttributes'] ?? array() ) as $j => $key ) {
+				if ( isset( $config['attributes'] ) && ! isset( $global[ $key ] ) ) {
+					throw new InvalidArgumentException( "Locally removed attributes must be in the global allow list. Check elements[$i][removeAttributes][$j]." );
+				}
+				if ( isset( $config['removeAttributes'][ $key ] ) ) {
+					throw new InvalidArgumentException( "Conflicting attribute lists at elements[$i][removeAttributes][$j] and removeAttributes." );
+				}
 			}
 		}
 	}

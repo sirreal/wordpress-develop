@@ -368,6 +368,9 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 				$this->assertCount( count( $names ), $processor->get_attribute_names_with_prefix( '' ) ?? array(), $case );
 				foreach ( $names as $name ) {
 					$this->assertSame( $element->getAttribute( $name ), $processor->get_attribute( $name ), $case );
+					if ( 'xml:lang' === $name && 'svg' === $processor->get_namespace() ) {
+						$this->assertSame( $processor->get_attribute( $name ), $element->getAttributeNS( 'http://www.w3.org/XML/1998/namespace', 'lang' ), $case );
+					}
 				}
 			}
 			$this->assertCount( $index, $elements, $case );
@@ -433,9 +436,20 @@ class Tests_HtmlApi_WpHtmlSanitizer extends WP_UnitTestCase {
 			'incomplete tag'               => array( '<div><span' ),
 			'incomplete comment'           => array( '<!--' ),
 			'unsupported parser input'     => array( '<plaintext>text' ),
-			'removed table foster parent'  => array(
+			// The processor stops at foster parenting. With support the result would be <div>X</div>.
+			'unsupported foster parenting' => array(
 				'<div><table>X</table></div>',
 				array( 'removeElements' => array( 'table' ) ),
+			),
+			// With foster parenting during sanitization the result would be <div>AX</div>.
+			'foster parenting on unwrap'   => array(
+				'<div><table><tr><td>A</td></tr>X</table></div>',
+				array( 'replaceWithChildrenElements' => array( 'table', 'tbody', 'tr', 'td' ) ),
+			),
+			// With the adoption agency algorithm during sanitization the result would be <b>12</b><b></b>3.
+			'adoption agency on unwrap'    => array(
+				'<b>1<div>2</b>3</div>',
+				array( 'replaceWithChildrenElements' => array( 'div' ) ),
 			),
 			'scripting-dependent parsing'  => array( '<noscript>x</noscript>', array() ),
 			'unwrapped noscript'           => array(
