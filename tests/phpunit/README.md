@@ -48,7 +48,7 @@ By default each component runs 100 cases from a shared random starting seed. The
 WP_FUZZ_SEED=999999999 WP_FUZZ_CASES=2 vendor/bin/phpunit -c tests/phpunit/fuzz.xml
 ```
 
-Each generated PHPUnit data set names its seed. If a run stops, repeat the command with the same starting seed, count and filters and add `--debug`. The last started data set identifies the case.
+Each generated PHPUnit data set names its seed. If a run stops, repeat the command with the same starting seed, count and filters and add `--debug`. The last started data set identifies the case. To replay it alone, set `WP_FUZZ_SEED` to that seed, set `WP_FUZZ_CASES=1` and filter by class. If the failure depends on earlier cases, repeat the original range in the same order.
 
 A mismatch prints the input as a PHP string, a one-case replay command with a class filter and the PHPUnit diff. If several cases fail, start with the shortest failing input. Replay at the same revision because changing the generator can change what a seed produces. Save a confirmed regression as a focused unit test using the input itself.
 

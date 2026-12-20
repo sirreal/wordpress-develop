@@ -26,26 +26,27 @@ abstract class WP_Fuzz_TestCase extends PHPUnit\Framework\TestCase {
 
 	public static function data_seeds(): Generator {
 		if ( null === self::$start ) {
-			self::$start = self::setting( 'WP_FUZZ_SEED', 0, 999999999 );
-			if ( null === self::$start ) {
-				self::$start = random_int( 0, 999999999 );
+			self::$start = getenv( 'WP_FUZZ_SEED' );
+			if ( false === self::$start ) {
+				self::$start = (string) random_int( 0, 999999999 );
 				fwrite( STDERR, 'WP_FUZZ_SEED=' . self::$start . "\n" );
 			}
 		}
 
-		$count = self::setting( 'WP_FUZZ_CASES', 1, 1000 ) ?? 100;
-		for ( $i = 0; $i < $count; ++$i ) {
-			$seed = ( self::$start + $i ) % 1000000000;
+		$count = getenv( 'WP_FUZZ_CASES' );
+		return self::seed_range( self::$start, false === $count ? '100' : $count );
+	}
+
+	public static function seed_range( string $start, string $count ): Generator {
+		$first = self::setting( 'WP_FUZZ_SEED', $start, 0, 999999999 );
+		$cases = self::setting( 'WP_FUZZ_CASES', $count, 1, 1000 );
+		for ( $i = 0; $i < $cases; ++$i ) {
+			$seed = ( $first + $i ) % 1000000000;
 			yield "seed-$seed" => array( $seed );
 		}
 	}
 
-	private static function setting( string $name, int $min, int $max ): ?int {
-		$value = getenv( $name );
-		if ( false === $value ) {
-			return null;
-		}
-
+	private static function setting( string $name, string $value, int $min, int $max ): int {
 		if ( ! preg_match( '/^(0|[1-9][0-9]*)$/D', $value ) || $value < $min || $value > $max ) {
 			throw new InvalidArgumentException( "$name must be a decimal integer from $min to $max." );
 		}
@@ -63,6 +64,7 @@ abstract class WP_Fuzz_TestCase extends PHPUnit\Framework\TestCase {
 		$draw = $this->draw++;
 		$hash = hash( 'sha256', static::class . ":$this->seed:$draw" );
 
+		// Seven hex digits fit in an integer on 32-bit builds.
 		return $choices[ hexdec( substr( $hash, 0, 7 ) ) % count( $choices ) ];
 	}
 
@@ -79,12 +81,32 @@ abstract class WP_Fuzz_TestCase extends PHPUnit\Framework\TestCase {
 
 		try {
 			list( $input, $expected ) = $this->generate_case();
-			$message                 .= "\nInput: " . var_export( $input, true );
+			$message                 .= "\nInput: " . self::input_literal( $input );
 			$actual                   = $this->evaluate( $input );
+		} catch ( PHPUnit\Framework\SkippedTest | PHPUnit\Framework\IncompleteTest $error ) {
+			throw $error;
+		} catch ( PHPUnit\Framework\AssertionFailedError $error ) {
+			throw new PHPUnit\Framework\AssertionFailedError( $message . "\n" . $error->getMessage(), 0, $error );
 		} catch ( Throwable $error ) {
 			throw new RuntimeException( $message . "\n" . $error->getMessage(), 0, $error );
 		}
 
 		$this->assertSame( $expected, $actual, $message );
+	}
+
+	private static function input_literal( string $input ): string {
+		if ( ! preg_match( '/[^\x20-\x7e]/', $input ) ) {
+			return var_export( $input, true );
+		}
+
+		$escaped = preg_replace_callback(
+			'/[^\x20-\x7e]/',
+			static function ( $byte ) {
+				return sprintf( '\x%02X', ord( $byte[0] ) );
+			},
+			addcslashes( $input, '"$\\' )
+		);
+
+		return '"' . $escaped . '"';
 	}
 }
