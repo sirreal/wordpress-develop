@@ -2413,11 +2413,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		 * > Insert an HTML element for a "body" start tag token with no attributes.
 		 */
 		after_head_anything_else:
-		// An implicit BODY can re-enable framesets after a TEMPLATE in HEAD.
-		if ( $this->checking_inner_html && ! $this->state->frameset_ok && false !== stripos( $this->html, '<frameset' ) ) {
-			$this->bail( 'Cannot verify frameset eligibility at an implicit BODY.' );
-		}
-
 		$this->insert_virtual_node( 'BODY' );
 		$this->state->insertion_mode = WP_HTML_Processor_State::INSERTION_MODE_IN_BODY;
 		return $this->step( self::REPROCESS_CURRENT_NODE );
@@ -5535,7 +5530,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 *
 	 * Verification covers tree structure in this parsing context. It does
 	 * not cover the effects of scripts, styles, URLs or duplicate IDs.
-	 * The processor may refuse safe edits involving repeated formatting.
+	 * The processor may refuse safe edits involving repeated formatting,
+ * browser-specific elements, or targets deeper than 500 elements.
 	 *
 	 * If the processor cannot verify that the surrounding tree stays the
 	 * same, it returns false and leaves the contents intact. Inserting a DIV
@@ -5578,7 +5574,21 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 		// Pending attribute and class edits can shift both boundaries.
 		$document = parent::get_updated_html();
-		$opener   = $this->bookmarks[ $this->current_element->token->bookmark_name ] ?? null;
+		// Browsers can place children outside the target in these contexts.
+		if (
+			$this->get_current_depth() > 500 ||
+			false !== stripos( $document, '<search' ) ||
+			false !== stripos( $document, '<dialog' ) ||
+			false !== stripos( $document, '<button' ) ||
+			(
+				null === $this->context_node &&
+				false !== stripos( $document, '<frameset' ) &&
+				! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $html )
+			)
+		) {
+			return false;
+		}
+		$opener = $this->bookmarks[ $this->current_element->token->bookmark_name ] ?? null;
 		if ( null === $opener ) {
 			return false;
 		}
@@ -5890,7 +5900,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$state->stack_of_template_insertion_modes,
 			$state->encoding,
 			$state->encoding_confidence,
-			$state->frameset_ok,
 			$state->stack_of_open_elements->has_p_in_button_scope(),
 			array_map( $describe, iterator_to_array( $state->stack_of_open_elements->walk_down() ) ),
 			array_map( $describe, iterator_to_array( $state->active_formatting_elements->walk_down() ) ),

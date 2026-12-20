@@ -710,6 +710,45 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( ' ' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
+	/**
+	 * Browser tree construction can differ for these HTML elements.
+	 *
+	 * @dataProvider data_rejects_browser_tree_changes
+	 *
+	 * @param string $html Full input document or fragment.
+	 * @param string $tag  Target element name.
+	 * @param string $replacement Proposed contents.
+	 * @param bool   $full Whether the input is a full document.
+	 */
+	public function test_rejects_browser_tree_changes( string $html, string $tag, string $replacement, bool $full ): void {
+		$p = $full ? WP_HTML_Processor::create_full_parser( $html ) : WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( $tag ) );
+		$this->assertFalse( $p->set_inner_html( $replacement ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_rejects_browser_tree_changes(): array {
+		return array(
+			'replacement character before frameset' => array( '<!doctype html><div>x</div><frameset></frameset>', 'DIV', "\xef\xbf\xbd", true ),
+			'list item across search'               => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>', false ),
+			'end tag across dialog'                 => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y', false ),
+			'nested button'                         => array( '<button><button><p></p></button></button>', 'BUTTON', 'x', false ),
+		);
+	}
+
+	/**
+	 * Deep nesting can place a child outside its target in browsers.
+	 */
+	public function test_rejects_deep_target(): void {
+		$html = str_repeat( '<div>', 511 ) . '<p>x</p>' . str_repeat( '</div>', 511 ) . '<span>after</span>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'P' ) );
+		$this->assertFalse( $p->set_inner_html( '<i>y</i>' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
 }
 
 /**
