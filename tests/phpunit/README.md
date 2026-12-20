@@ -46,8 +46,8 @@ To select a component, use a group or class filter instead of passing a test fil
 
 - `--group html-api` checks ordered events and their depths for up to three levels of `ol` and `ul` lists. Items contain text in a `span`, `strong`, `em` or `p` element and may include a nested list. Only `</p>` and `</li>` may be omitted. Text and `title` values vary among literal UTF-8, named references and decimal and hexadecimal character references.
 - `--group blocks` checks up to three levels of paired and self-closing blocks with optional JSON attributes. It checks freeform HTML around top-level blocks and the placement of child blocks among HTML fragments, including the string `0`.
-- `--group hooks` runs an action and then a filter on the same hook. It checks callback order, replacement, removal, argument counts and the final filtered value.
-- `--group dependencies` enqueues scripts in batches with shared dependencies. It checks that each required handle runs once, after all its dependencies, and unused handles never run.
+- `--group hooks` registers, replaces and removes closures on a `WP_Hook` instance before running an action and then a filter. It checks callback order, argument counts, removal results and the final filtered value. The hook can be empty. Callbacks never change the hook during dispatch.
+- `--group dependencies` enqueues batches of handles on `WP_Dependencies`. All handles are registered first, with no cycles or groups. The test checks the queue, pending work and processing order after each batch. The model visits queued handles in enqueue order and expands dependencies in declared order. Each required handle runs once, after its dependencies.
 
 By default each component runs 100 cases from a shared random starting seed. The suite prints the random start to standard error before any test runs. Set `WP_FUZZ_SEED` (0 to 999999999) and `WP_FUZZ_CASES` (1 to 1000) to choose a range. Use decimal integers without leading zeros. Seeds increase by one and wrap to zero. The count limit bounds memory because PHPUnit loads all data sets before filtering.
 

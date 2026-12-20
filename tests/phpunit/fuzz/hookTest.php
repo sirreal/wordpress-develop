@@ -9,7 +9,7 @@
  */
 class Tests_Fuzz_Hook extends WP_Fuzz_TestCase {
 	protected function generate_case(): array {
-		$priorities = array( -5, 0, 10, 20 );
+		$priorities = array( -5, 0, 5, 10, 20 );
 		$priority   = $this->pick( $priorities );
 
 		// A null argument count removes the callback at that priority.
@@ -42,6 +42,14 @@ class Tests_Fuzz_Hook extends WP_Fuzz_TestCase {
 				$position         = $registry[ $key ][1] ?? $index;
 				$registry[ $key ] = array( $priority, $position, $id, $accepted );
 			}
+		}
+
+		if ( $this->pick( array( true, false, false, false ) ) ) {
+			foreach ( $registry as list( $priority, , $id ) ) {
+				$operations[] = array( $id, $priority, null );
+				$removed[]    = true;
+			}
+			$registry = array();
 		}
 
 		sort( $registry );

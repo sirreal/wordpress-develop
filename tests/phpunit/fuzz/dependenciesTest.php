@@ -36,25 +36,38 @@ class Tests_Fuzz_Dependencies extends WP_Fuzz_TestCase {
 		);
 
 		$graph['unused'] = array();
-		$register        = array();
+
+		// Shared dependencies keep their first position in the declared order.
+		$order = array();
+		foreach ( $graph as $handle => $deps ) {
+			$order[ $handle ] = array();
+			foreach ( $deps as $dependency ) {
+				$order[ $handle ] += $order[ $dependency ];
+			}
+			$order[ $handle ][ $handle ] = true;
+		}
+
+		$expected = array();
+		$queued   = array();
+		$done     = array();
+		foreach ( $batches as $batch ) {
+			foreach ( $batch as $handle ) {
+				$queued[ $handle ] = true;
+				$done             += $order[ $handle ];
+			}
+			$expected[] = array(
+				'queue' => array_keys( $queued ),
+				'to_do' => array(),
+				'done'  => array_keys( $done ),
+				'calls' => array_keys( $done ),
+			);
+		}
+
+		$register = array();
 		for ( $remaining = count( $graph ); $remaining > 0; --$remaining ) {
 			$handle              = $this->pick( array_keys( $graph ) );
 			$register[ $handle ] = $graph[ $handle ];
 			unset( $graph[ $handle ] );
-		}
-
-		$expected = array();
-		$needed   = array();
-		foreach ( $batches as $batch ) {
-			while ( $batch ) {
-				$handle = array_pop( $batch );
-				if ( ! isset( $needed[ $handle ] ) ) {
-					$needed[ $handle ] = true;
-					$batch             = array_merge( $batch, $register[ $handle ] );
-				}
-			}
-			ksort( $needed );
-			$expected[] = array_keys( $needed );
 		}
 
 		return array( json_encode( compact( 'register', 'batches' ), JSON_THROW_ON_ERROR ), $expected );
@@ -78,23 +91,13 @@ class Tests_Fuzz_Dependencies extends WP_Fuzz_TestCase {
 		$actual = array();
 		foreach ( $case['batches'] as $batch ) {
 			$queue->enqueue( $batch );
-			$done = $queue->do_items();
-			if ( $done !== $queue->calls || $done !== $queue->done ) {
-				throw new RuntimeException( 'Processed handles differ from the do_item() call history.' );
-			}
-
-			// Independent handles may appear in either order.
-			$seen = array();
-			foreach ( $done as $handle ) {
-				foreach ( $case['register'][ $handle ] as $dependency ) {
-					if ( ! isset( $seen[ $dependency ] ) ) {
-						throw new RuntimeException( "$handle ran before $dependency." );
-					}
-				}
-				$seen[ $handle ] = true;
-			}
-			sort( $done );
-			$actual[] = $done;
+			$done     = $queue->do_items();
+			$actual[] = array(
+				'queue' => $queue->queue,
+				'to_do' => $queue->to_do,
+				'done'  => $done,
+				'calls' => $queue->calls,
+			);
 		}
 
 		return $actual;
