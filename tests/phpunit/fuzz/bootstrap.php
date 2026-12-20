@@ -36,3 +36,4 @@ require ABSPATH . WPINC . '/class-wp-dependency.php';
 require ABSPATH . WPINC . '/class-wp-dependencies.php';
 
 require __DIR__ . '/class-wp-fuzz-testcase.php';
+require __DIR__ . '/class-wp-fuzz-probe.php';
