@@ -42,10 +42,15 @@ vendor/bin/phpunit -c tests/phpunit/fuzz.xml
 
 This configuration requires no WordPress installation or database. The default and multisite configurations only discover tests under `tests/phpunit/tests/`, outside the `fuzz/` directory. Use `--group fuzz-runner` to check seed generation and replay.
 
+To select a component, use a group or class filter instead of passing a test file to PHPUnit. The HTML and block generators produce inputs without parse errors.
+
+- `--group html-api` checks ordered events and their depths for up to three levels of `ol` and `ul` lists. Items contain text in a `span`, `strong`, `em` or `p` element and may include a nested list. Only `</p>` and `</li>` may be omitted. Text and `title` values vary among literal UTF-8, named references and decimal and hexadecimal character references.
+- `--group blocks` checks up to three levels of paired and self-closing blocks with optional JSON attributes. It checks freeform HTML around top-level blocks and the placement of child blocks among HTML fragments, including the string `0`.
+
 By default each component runs 100 cases from a shared random starting seed. The suite prints the random start to standard error before any test runs. Set `WP_FUZZ_SEED` (0 to 999999999) and `WP_FUZZ_CASES` (1 to 1000) to choose a range. Use decimal integers without leading zeros. Seeds increase by one and wrap to zero. The count limit bounds memory because PHPUnit loads all data sets before filtering.
 
 ```sh
-WP_FUZZ_SEED=999999999 WP_FUZZ_CASES=2 vendor/bin/phpunit -c tests/phpunit/fuzz.xml
+WP_FUZZ_SEED=42 WP_FUZZ_CASES=1 vendor/bin/phpunit -c tests/phpunit/fuzz.xml --group html-api
 ```
 
 Each generated PHPUnit data set names its seed. If a run stops, repeat the command with the same starting seed, count and filters and add `--debug`. The last started data set identifies the case.
