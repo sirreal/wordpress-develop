@@ -793,6 +793,51 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
 		$this->assertFalse( $p->set_inner_html( 'x' ) );
 	}
+	/**
+	 * A later BUTTON can nest in a fragment after the edit.
+	 */
+	public function test_rejects_nested_button_in_suffix(): void {
+		$html = '<button><span><p></p></span><button>z</button></button>after';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'SPAN' ) );
+		$this->assertFalse( $p->set_inner_html( 'x' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * Chromium handles a FORM end tag differently inside TEMPLATE.
+	 */
+	public function test_rejects_form_end_across_special_element_in_template(): void {
+		$html = '<template><form>x</form><p>after</p></template>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'FORM' ) );
+		$this->assertFalse( $p->set_inner_html( '<div>x' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * Firefox handles end tags differently at foreign integration points.
+	 */
+	public function test_rejects_end_tag_at_foreign_integration_point(): void {
+		$html = '<math><mi>x</mi></math>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'MATH' ) );
+		$this->assertFalse( $p->set_inner_html( '<mi></br></mi>' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+	/**
+	 * The depth limit starts above 500 elements.
+	 */
+	public function test_inner_html_depth_boundary(): void {
+		foreach ( array(
+			497 => true,
+			498 => false,
+		) as $outer_count => $expected ) {
+			$p = WP_HTML_Processor::create_fragment( str_repeat( '<div>', $outer_count ) . '<p>x</p>' . str_repeat( '</div>', $outer_count ) );
+			$this->assertTrue( $p->next_tag( 'P' ) );
+			$this->assertSame( $expected, $p->set_inner_html( '<i>y</i>' ) );
+		}
+	}
 }
 
 /**

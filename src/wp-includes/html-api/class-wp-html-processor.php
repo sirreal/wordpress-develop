@@ -2448,6 +2448,19 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$op_sigil   = '#tag' === $token_type ? ( parent::is_tag_closer() ? '-' : '+' ) : '';
 		$op         = "{$op_sigil}{$token_name}";
 
+		// Firefox can move end tags outside foreign integration points.
+		if ( $this->checking_inner_html && ( '-P' === $op || '+BR' === $op ) ) {
+			$adjusted_current_node = $this->get_adjusted_current_node();
+			if (
+				null !== $adjusted_current_node &&
+				'html' !== $adjusted_current_node->namespace &&
+				null !== $adjusted_current_node->integration_node_type &&
+				( '-P' === $op || '/' === $this->html[ $this->bookmarks[ $this->state->current_token->bookmark_name ]->start + 1 ] )
+			) {
+				$this->bail( 'Cannot verify a BR or P end tag at a foreign integration point.' );
+			}
+		}
+
 		// Reject document tags that can affect ancestors, even when the parser ignores a FRAMESET.
 		if (
 			$this->checking_inner_html &&
@@ -2825,6 +2838,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 */
 			case '+BUTTON':
 				if ( $this->state->stack_of_open_elements->has_element_in_scope( 'BUTTON' ) ) {
+					if ( $this->checking_inner_html && null !== $this->context_node ) {
+						$this->bail( 'Cannot verify a BUTTON inside a BUTTON.' );
+					}
 					// @todo Indicate a parse error once it's possible. This error does not impact the logic here.
 					$this->generate_implied_end_tags();
 					$this->state->stack_of_open_elements->pop_until( 'BUTTON' );
@@ -2938,6 +2954,18 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 					if ( ! $this->state->stack_of_open_elements->has_element_in_scope( 'FORM' ) ) {
 						// Parse error: ignore the token.
 						return $this->step();
+					}
+
+					// Chromium ignores FORM end tags across special elements in templates.
+					if ( $this->checking_inner_html ) {
+						foreach ( $this->state->stack_of_open_elements->walk_up() as $item ) {
+							if ( 'html' === $item->namespace && 'FORM' === $item->node_name ) {
+								break;
+							}
+							if ( self::is_special( $item ) ) {
+								$this->bail( 'Cannot verify a FORM end tag across a special element in a template.' );
+							}
+						}
 					}
 
 					$this->generate_implied_end_tags();
@@ -5109,6 +5137,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			case '+FONT with attributes':
 			case '-BR':
 			case '-P':
+				// Firefox can move these end tags outside a foreign integration point.
+				if (
+					$this->checking_inner_html &&
+					( '-BR' === $op || '-P' === $op ||
+						( '+BR' === $op && '/' === $this->html[ $this->bookmarks[ $this->state->current_token->bookmark_name ]->start + 1 ] ) )
+				) {
+					$this->bail( 'Cannot verify a BR or P end tag at a foreign integration point.' );
+				}
 				// @todo Indicate a parse error once it's possible.
 				foreach ( $this->state->stack_of_open_elements->walk_up() as $current_node ) {
 					if (
@@ -5597,8 +5633,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$document = parent::get_updated_html();
 		// Browsers can place children outside the target in these contexts.
 		if (
-			$this->get_current_depth() > 500 ||
-			1 === preg_match( '/<button\b[^>]*>\s*<button\b/i', $document )
+			$this->get_current_depth() > 500
 		) {
 			return false;
 		}
@@ -5653,8 +5688,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			if ( null === $this->context_node && false !== stripos( substr( $document, $end ), '<frameset' ) ) {
 				$old_contents = substr( $document, $start, $end - $start );
 				if (
-					! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $old_contents ) ||
-					! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $html )
+					! preg_match( '/^[A-Za-z0-9][^<&]*$/D', $old_contents ) ||
+					! preg_match( '/^[A-Za-z0-9][^<&]*$/D', $html )
 				) {
 					return false;
 				}
@@ -5987,6 +6022,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			if ( $compare_state && empty( $this->element_queue ) && empty( $other->element_queue ) ) {
 				$compare_state = false;
 				if (
+					( null !== $this->context_node && false !== stripos( substr( $this->html, $end ), '<button' ) ) ||
 					! $this->has_same_tokenizer_state( $other, $delta ) ||
 					$this->continuation_state( $end ) !== $other->continuation_state( $end + $delta )
 				) {
