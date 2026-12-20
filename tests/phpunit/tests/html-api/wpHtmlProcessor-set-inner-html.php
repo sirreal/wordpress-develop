@@ -736,6 +736,10 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'list item across search'               => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>', false ),
 			'end tag across dialog'                 => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y', false ),
 			'nested button'                         => array( '<button><button><p></p></button></button>', 'BUTTON', 'x', false ),
+			'replacement adds search'               => array( '<ul><li><span>x</span></li></ul>', 'SPAN', '<search><li>new</li></search>', false ),
+			'replacement adds dialog'               => array( '<span>x</span>after', 'SPAN', '<dialog>', false ),
+			'old replacement character'             => array( '<!doctype html><div>&#0;</div><frameset></frameset>', 'DIV', 'y', true ),
+			'implicit body after template'          => array( '<!doctype html><head><template></template></head><div></div><frameset></frameset>', 'DIV', 'a', true ),
 		);
 	}
 
@@ -748,6 +752,46 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'P' ) );
 		$this->assertFalse( $p->set_inner_html( '<i>y</i>' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
+	}
+	/**
+	 * A surviving caller bookmark counts against the later traversal limit.
+	 */
+	public function test_preserves_bookmark_capacity_for_later_traversal(): void {
+		$p = WP_HTML_Processor::create_fragment( '<div>x</div>' . str_repeat( '<span>', 9996 ) );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertTrue( $p->set_bookmark( 'target' ) );
+		$this->assertFalse( $p->set_inner_html( '<table><td></td></table>' ) );
+		$this->assertNull( $p->get_last_error() );
+	}
+
+	/**
+	 * A following NOSCRIPT can conceal an active formatting marker.
+	 */
+	public function test_rejects_noscript_after_leftover_marker(): void {
+		$html = '<a href=1><template></template><noscript><object></noscript><a href=2>z</a>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'TEMPLATE' ) );
+		$this->assertFalse( $p->set_inner_html( '<td>' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+	/**
+	 * Ordinary BUTTON contents can change within the same element.
+	 */
+	public function test_replaces_button_contents(): void {
+		$p = WP_HTML_Processor::create_fragment( '<button>old</button>' );
+		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
+		$this->assertTrue( $p->set_inner_html( 'new' ) );
+		$this->assertSame( '<button>new</button>', $p->get_updated_html() );
+	}
+
+	/**
+	 * The second adjacent BUTTON is uncertain in Chromium and WebKit.
+	 */
+	public function test_rejects_second_adjacent_button(): void {
+		$p = WP_HTML_Processor::create_fragment( '<button><button><p></p></button></button>' );
+		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
+		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
+		$this->assertFalse( $p->set_inner_html( 'x' ) );
 	}
 }
 

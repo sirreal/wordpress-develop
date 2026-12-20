@@ -280,6 +280,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private $checking_inner_html = false;
 
 	/**
+	 * Caller bookmarks held while verifying an inner HTML edit.
+	 *
+	 * @since 7.3.0
+	 * @var int
+	 */
+	private $verification_bookmark_reserve = 0;
+
+	/**
 	 * Parser paused on the last verified start tag.
 	 *
 	 * @since 7.3.0
@@ -2772,8 +2780,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 					 * > If node is in the special category, but is not an address, div,
 					 * > or p element, then jump to the step labeled done below.
 					 */
+					if ( $this->checking_inner_html && 'html' === $node->namespace && 'SEARCH' === $node->node_name ) {
+						$this->bail( 'Cannot verify a list item across SEARCH.' );
+					}
 					goto in_body_list_done;
 				} else {
+					if ( $this->checking_inner_html && 'html' === $node->namespace && 'DIALOG' === $node->node_name ) {
+						$this->bail( 'Cannot verify a list item across DIALOG.' );
+					}
 					/*
 					 * > Otherwise, set node to the previous entry in the stack of open elements
 					 * > and return to the step labeled loop.
@@ -3539,6 +3553,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				break;
 			}
 
+			if ( $this->checking_inner_html && 'html' === $node->namespace && in_array( $node->node_name, array( 'SEARCH', 'DIALOG' ), true ) ) {
+				$this->bail( 'Cannot verify an end tag across SEARCH or DIALOG.' );
+			}
 			if ( self::is_special( $node ) ) {
 				// This is a parse error, ignore the token.
 				return $this->step();
@@ -5267,6 +5284,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return string Name of created bookmark.
 	 */
 	private function bookmark_token() {
+		if ( 0 < $this->verification_bookmark_reserve && count( $this->bookmarks ) + $this->verification_bookmark_reserve >= self::MAX_BOOKMARKS ) {
+			$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
+			throw new Exception( 'could not allocate bookmark' );
+		}
 		if ( ! parent::set_bookmark( (string) ++$this->bookmark_counter ) ) {
 			$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
 			throw new Exception( 'could not allocate bookmark' );
@@ -5577,14 +5598,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		// Browsers can place children outside the target in these contexts.
 		if (
 			$this->get_current_depth() > 500 ||
-			false !== stripos( $document, '<search' ) ||
-			false !== stripos( $document, '<dialog' ) ||
-			false !== stripos( $document, '<button' ) ||
-			(
-				null === $this->context_node &&
-				false !== stripos( $document, '<frameset' ) &&
-				! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $html )
-			)
+			1 === preg_match( '/<button\b[^>]*>\s*<button\b/i', $document )
 		) {
 			return false;
 		}
@@ -5623,9 +5637,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			return false;
 		}
 
-		$this->verified_opener = $parser;
-		$start                 = $opener->start + $opener->length;
-		$before                = $parser->copy_for_inner_html();
+		$this->verified_opener                 = $parser;
+		$start                                 = $opener->start + $opener->length;
+		$before                                = $parser->copy_for_inner_html();
+		$reserved_bookmarks                    = max( 0, count( $this->bookmarks ) - count( $parser->bookmarks ) );
+		$before->verification_bookmark_reserve = $reserved_bookmarks;
 
 		try {
 			$end = $before->advance_to_element_end( $opener );
@@ -5633,12 +5649,24 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				return false;
 			}
 
-			$updated     = substr_replace( $document, $html, $start, $end - $start );
-			$after       = $parser->copy_for_inner_html();
-			$after->html = $updated;
+			// Both interiors must contain ordinary text if a later FRAMESET can replace BODY.
+			if ( null === $this->context_node && false !== stripos( substr( $document, $end ), '<frameset' ) ) {
+				$old_contents = substr( $document, $start, $end - $start );
+				if (
+					! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $old_contents ) ||
+					! preg_match( '/^[^<&]*[A-Za-z0-9][^<&]*$/D', $html )
+				) {
+					return false;
+				}
+			}
+
+			$updated                              = substr_replace( $document, $html, $start, $end - $start );
+			$after                                = $parser->copy_for_inner_html();
+			$after->html                          = $updated;
+			$after->verification_bookmark_reserve = $reserved_bookmarks;
 			if (
 				$start + strlen( $html ) !== $after->advance_to_element_end( $opener ) ||
-				! $before->has_same_remaining_tree( $after, $end, $this->verified_to_end )
+				! $before->has_same_remaining_tree( $after, $end, $this->verified_to_end && 0 === $reserved_bookmarks )
 			) {
 				return false;
 			}
@@ -6829,6 +6857,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 					continue;
 				}
 
+				if ( $this->checking_inner_html && 'html' === $item->namespace && 'DIALOG' === $item->node_name ) {
+					$this->bail( 'Cannot verify formatting across DIALOG.' );
+				}
 				if ( self::is_special( $item ) ) {
 					$furthest_block = $item;
 					break;
