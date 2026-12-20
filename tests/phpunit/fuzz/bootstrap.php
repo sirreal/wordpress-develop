@@ -31,5 +31,8 @@ require ABSPATH . WPINC . '/class-wp-block-processor.php';
 require ABSPATH . WPINC . '/class-wp-block-parser-block.php';
 require ABSPATH . WPINC . '/class-wp-block-parser-frame.php';
 require ABSPATH . WPINC . '/class-wp-block-parser.php';
+require ABSPATH . WPINC . '/plugin.php';
+require ABSPATH . WPINC . '/class-wp-dependency.php';
+require ABSPATH . WPINC . '/class-wp-dependencies.php';
 
 require __DIR__ . '/class-wp-fuzz-testcase.php';
