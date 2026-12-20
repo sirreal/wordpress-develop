@@ -165,6 +165,10 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Remove attributes from BODY'          => array( '<!doctype html><body><div><body class=old></div>', 'new' ),
 			'Move a comment outside BODY'          => array( '<!doctype html><body><div>x</div>', '</body><!-- after -->' ),
 			'Allow a frameset to replace the body' => array( '<!doctype html><div>x</div><frameset></frameset>', ' ' ),
+			'Whitespace before frameset'           => array( '<!doctype html><div>x</div><frameset></frameset>', ' a' ),
+			'BODY end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</body><!--c-->' ),
+			'HTML end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</html><!--c-->' ),
+			'Old BODY end tag in template'         => array( '<!doctype html><body><template><div></body><!--c--></div></template>after', 'y' ),
 		);
 	}
 
@@ -710,6 +714,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( ' ' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
+
 	/**
 	 * Browser tree construction can differ for these HTML elements.
 	 *
@@ -732,14 +737,17 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 */
 	public static function data_rejects_browser_tree_changes(): array {
 		return array(
-			'replacement character before frameset' => array( '<!doctype html><div>x</div><frameset></frameset>', 'DIV', "\xef\xbf\xbd", true ),
-			'list item across search'               => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>', false ),
-			'end tag across dialog'                 => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y', false ),
-			'nested button'                         => array( '<button><button><p></p></button></button>', 'BUTTON', 'x', false ),
-			'replacement adds search'               => array( '<ul><li><span>x</span></li></ul>', 'SPAN', '<search><li>new</li></search>', false ),
-			'replacement adds dialog'               => array( '<span>x</span>after', 'SPAN', '<dialog>', false ),
-			'old replacement character'             => array( '<!doctype html><div>&#0;</div><frameset></frameset>', 'DIV', 'y', true ),
-			'implicit body after template'          => array( '<!doctype html><head><template></template></head><div></div><frameset></frameset>', 'DIV', 'a', true ),
+			'replacement character before frameset'  => array( '<!doctype html><div>x</div><frameset></frameset>', 'DIV', "\xef\xbf\xbd", true ),
+			'list item across search'                => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>', false ),
+			'end tag across dialog'                  => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y', false ),
+			'nested button'                          => array( '<button><button><p></p></button></button>', 'BUTTON', 'x', false ),
+			'replacement adds search'                => array( '<ul><li><span>x</span></li></ul>', 'SPAN', '<search><li>new</li></search>', false ),
+			'replacement adds dialog'                => array( '<span>x</span>after', 'SPAN', '<dialog>', false ),
+			'old replacement character'              => array( '<!doctype html><div>&#0;</div><frameset></frameset>', 'DIV', 'y', true ),
+			'implicit body after template'           => array( '<!doctype html><head><template></template></head><div></div><frameset></frameset>', 'DIV', 'a', true ),
+			'search in end-tag walk'                 => array( '<div><span>x</span>after</div>', 'SPAN', '<search></span>new</search>', false ),
+			'dialog in list-item walk'               => array( '<ul><li>x<li>after</ul>', 'LI', '<dialog>y', false ),
+			'nested button after implied table body' => array( '<div>x</div><button><button>', 'DIV', '<table><tr></tr></table>', false ),
 		);
 	}
 
@@ -753,6 +761,57 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( '<i>y</i>' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
+
+	/**
+	 * WebKit stops pushing elements after 512 open elements.
+	 *
+	 * @dataProvider data_inner_html_deep_contents
+	 *
+	 * @param int    $inside    Number of nested elements in the contents.
+	 * @param bool   $full      Whether to parse a full document.
+	 * @param bool   $old_depth Whether the original contents are deep.
+	 * @param bool   $expected  Whether the edit is verifiable.
+	 */
+	public function test_inner_html_deep_contents( int $inside, bool $full, bool $old_depth, bool $expected ): void {
+		$outer       = str_repeat( '<div>', 497 );
+		$end_outer   = str_repeat( '</div>', 497 );
+		$deep        = str_repeat( '<div>', $inside ) . 'y' . str_repeat( '</div>', $inside ) . '<p>z</p>';
+		$old         = $old_depth ? $deep : 'x';
+		$replacement = $old_depth ? 'x' : $deep;
+		$html        = ( $full ? '<!doctype html><body>' : '' ) . $outer . '<section>' . $old . '</section>' . $end_outer;
+		$p           = $full ? WP_HTML_Processor::create_full_parser( $html ) : WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'SECTION' ) );
+		$this->assertSame( $expected, $p->set_inner_html( $replacement ) );
+		$this->assertSame( $expected ? str_replace( '<section>' . $old . '</section>', '<section>' . $replacement . '</section>', $html ) : $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_inner_html_deep_contents(): array {
+		return array(
+			'Fragment at 512, new' => array( 13, false, false, true ),
+			'Fragment at 513, new' => array( 14, false, false, false ),
+			'Fragment at 512, old' => array( 13, false, true, true ),
+			'Fragment at 513, old' => array( 14, false, true, false ),
+			'Document at 512, new' => array( 12, true, false, true ),
+			'Document at 513, new' => array( 13, true, false, false ),
+			'Document at 512, old' => array( 12, true, true, true ),
+			'Document at 513, old' => array( 13, true, true, false ),
+		);
+	}
+
+	/**
+	 * A deep prefix can affect an edit after that prefix.
+	 */
+	public function test_rejects_deep_prefix(): void {
+		$html = '<span><div>' . str_repeat( '<div>', 520 ) . 'x' . str_repeat( '</div>', 520 ) . '<em>x</em>after</div></span>tail';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'EM' ) );
+		$this->assertFalse( $p->set_inner_html( '</span>y' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
 	/**
 	 * A surviving caller bookmark counts against the later traversal limit.
 	 */
@@ -774,6 +833,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( '<td>' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
+
 	/**
 	 * Ordinary BUTTON contents can change within the same element.
 	 */
@@ -793,6 +853,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
 		$this->assertFalse( $p->set_inner_html( 'x' ) );
 	}
+
 	/**
 	 * A later BUTTON can nest in a fragment after the edit.
 	 */
@@ -801,6 +862,34 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$p    = WP_HTML_Processor::create_fragment( $html );
 		$this->assertTrue( $p->next_tag( 'SPAN' ) );
 		$this->assertFalse( $p->set_inner_html( 'x' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * An ordinary later BUTTON does not require unrelated suffix checks.
+	 */
+	public function test_replaces_contents_before_button_and_noscript(): void {
+		$html = '<p>x</p><button>b</button><noscript>n</noscript>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'P' ) );
+		$this->assertTrue( $p->set_inner_html( 'y' ) );
+		$this->assertSame( '<p>y</p><button>b</button><noscript>n</noscript>', $p->get_updated_html() );
+	}
+
+	/**
+	 * A prior edit cannot bypass nested BUTTON verification.
+	 */
+	public function test_rejects_nested_button_after_cached_edit(): void {
+		$html = '<div>x</div><button><span><p></p></span><button>z</button></button>after';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( '<table><tr></tr></table>' ) );
+		$this->assertTrue( $p->next_tag( 'SPAN' ) );
+		$this->assertFalse( $p->set_inner_html( 'x' ) );
+
+		$fresh = WP_HTML_Processor::create_fragment( $p->get_updated_html() );
+		$this->assertTrue( $fresh->next_tag( 'SPAN' ) );
+		$this->assertFalse( $fresh->set_inner_html( 'x' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
 
@@ -825,6 +914,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( '<mi></br></mi>' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
+
 	/**
 	 * The depth limit starts above 500 elements.
 	 */

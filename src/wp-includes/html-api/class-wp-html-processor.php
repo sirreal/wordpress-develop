@@ -279,6 +279,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	private $checking_inner_html = false;
 
+	/** Whether this verifier rejects nested BUTTON elements in a fragment suffix. */
+	private $checking_button_suffix = false;
+
 	/**
 	 * Caller bookmarks held while verifying an inner HTML edit.
 	 *
@@ -286,6 +289,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @var int
 	 */
 	private $verification_bookmark_reserve = 0;
+
+	/** Highest bookmark count this parser reached. */
+	private $bookmark_peak = 0;
+
+	/** Upper bound on the bookmark count of a fresh parse of the verified document from the cached opener on. */
+	private $verified_peak = 0;
 
 	/**
 	 * Parser paused on the last verified start tag.
@@ -469,6 +478,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::PUSH, $provenance );
 
 				$this->change_parsing_namespace( $token->integration_node_type ? 'html' : $token->namespace );
+
+				// WebKit does not push an element beyond 512 open elements.
+				if ( $this->checking_inner_html && '#' !== $token->node_name[0] && $this->state->stack_of_open_elements->count() > 512 ) {
+					$this->bail( 'Cannot verify more than 512 open elements.' );
+				}
 			}
 		);
 
@@ -2464,8 +2478,13 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		// Reject document tags that can affect ancestors, even when the parser ignores a FRAMESET.
 		if (
 			$this->checking_inner_html &&
-			in_array( $op, array( '+HTML', '+BODY', '-HTML', '-BODY', '+FRAMESET' ), true ) &&
-			! $this->state->stack_of_open_elements->contains( 'TEMPLATE' )
+			(
+				in_array( $op, array( '-HTML', '-BODY' ), true ) ||
+				(
+					in_array( $op, array( '+HTML', '+BODY', '+FRAMESET' ), true ) &&
+					! $this->state->stack_of_open_elements->contains( 'TEMPLATE' )
+				)
+			)
 		) {
 			$this->bail( 'Cannot verify inner HTML containing document tags.' );
 		}
@@ -2838,7 +2857,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 */
 			case '+BUTTON':
 				if ( $this->state->stack_of_open_elements->has_element_in_scope( 'BUTTON' ) ) {
-					if ( $this->checking_inner_html && null !== $this->context_node ) {
+					if ( ( $this->checking_inner_html || $this->checking_button_suffix ) && null !== $this->context_node ) {
 						$this->bail( 'Cannot verify a BUTTON inside a BUTTON.' );
 					}
 					// @todo Indicate a parse error once it's possible. This error does not impact the logic here.
@@ -5329,6 +5348,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			throw new Exception( 'could not allocate bookmark' );
 		}
 
+		$this->bookmark_peak = max( $this->bookmark_peak, count( $this->bookmarks ) );
 		return "{$this->bookmark_counter}";
 	}
 
@@ -5588,7 +5608,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * Verification covers tree structure in this parsing context. It does
 	 * not cover the effects of scripts, styles, URLs or duplicate IDs.
 	 * The processor may refuse safe edits involving repeated formatting,
- * browser-specific elements, or targets deeper than 500 elements.
+	 * browser-specific elements, or targets deeper than 500 elements.
+	 * It also refuses edits after a prefix with more than 512 open elements.
+	 * In full documents, trailing text or comments after BODY or HTML can
+	 * prevent verification.
 	 *
 	 * If the processor cannot verify that the surrounding tree stays the
 	 * same, it returns false and leaves the contents intact. Inserting a DIV
@@ -5631,10 +5654,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 		// Pending attribute and class edits can shift both boundaries.
 		$document = parent::get_updated_html();
-		// Browsers can place children outside the target in these contexts.
-		if (
-			$this->get_current_depth() > 500
-		) {
+		// Browsers can place children outside a target this deep.
+		if ( $this->get_current_depth() > 500 ) {
 			return false;
 		}
 		$opener = $this->bookmarks[ $this->current_element->token->bookmark_name ] ?? null;
@@ -5660,6 +5681,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				$parser->release_continuation();
 			}
 			$this->verified_to_end = false;
+			$this->verified_peak   = 0;
 			$parser                = null === $this->context_node ? WP_HTML_Processor::create_full_parser( $document ) : WP_HTML_Processor::create_fragment( $document );
 		}
 
@@ -5701,11 +5723,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$after->verification_bookmark_reserve = $reserved_bookmarks;
 			if (
 				$start + strlen( $html ) !== $after->advance_to_element_end( $opener ) ||
-				! $before->has_same_remaining_tree( $after, $end, $this->verified_to_end && 0 === $reserved_bookmarks )
+				! $before->has_same_remaining_tree( $after, $end, $this->verified_to_end && $this->verified_peak + $reserved_bookmarks <= self::MAX_BOOKMARKS )
 			) {
 				return false;
 			}
 
+			$this->verified_peak = max( $this->verified_to_end ? $this->verified_peak : 0, $before->bookmark_peak, $after->bookmark_peak );
 			parent::apply_inner_html_update( $updated, $start, $end );
 			$parser->html          = $updated;
 			$this->verified_to_end = true;
@@ -5771,6 +5794,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$copy->state->active_formatting_elements->push( $copy_token( $node ) );
 		}
 		$copy->bind_parser_callbacks();
+		$copy->bookmark_peak = count( $copy->bookmarks );
 		foreach ( array( 'current_token', 'head_element', 'form_element' ) as $field ) {
 			if ( isset( $this->state->$field ) ) {
 				$copy->state->$field = $copy_token( $this->state->$field );
@@ -5993,8 +6017,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 		}
 
-		$delta         = strlen( $other->html ) - strlen( $this->html );
-		$compare_state = true;
+		$this->checking_button_suffix  = true;
+		$other->checking_button_suffix = true;
+		$delta                         = strlen( $other->html ) - strlen( $this->html );
+		$compare_state                 = true;
 
 		do {
 			if (
@@ -6022,7 +6048,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			if ( $compare_state && empty( $this->element_queue ) && empty( $other->element_queue ) ) {
 				$compare_state = false;
 				if (
-					( null !== $this->context_node && false !== stripos( substr( $this->html, $end ), '<button' ) ) ||
 					! $this->has_same_tokenizer_state( $other, $delta ) ||
 					$this->continuation_state( $end ) !== $other->continuation_state( $end + $delta )
 				) {
