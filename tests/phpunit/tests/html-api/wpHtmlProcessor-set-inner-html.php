@@ -748,6 +748,10 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'search in end-tag walk'                 => array( '<div><span>x</span>after</div>', 'SPAN', '<search></span>new</search>', false ),
 			'dialog in list-item walk'               => array( '<ul><li>x<li>after</ul>', 'LI', '<dialog>y', false ),
 			'nested button after implied table body' => array( '<div>x</div><button><button>', 'DIV', '<table><tr></tr></table>', false ),
+			'Firefox RT across OPTION in list'       => array( '<ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', false ),
+			'Firefox RT across OPTION in document'   => array( '<!doctype html><body><ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', true ),
+			'Firefox OPTGROUP across OPTION in list' => array( '<ul><li>x</li><li>b</ul>', 'LI', '<optgroup><option>x</optgroup>y', false ),
+			'Firefox old RT across OPTION in list'   => array( '<ul><li><rt><option>x</rt>y</li><li>b</ul>', 'LI', 'new', false ),
 		);
 	}
 
@@ -772,10 +776,10 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 * @param bool   $old_depth Whether the original contents are deep.
 	 * @param bool   $expected  Whether the edit is verifiable.
 	 */
-	public function test_inner_html_deep_contents( int $inside, bool $full, bool $old_depth, bool $expected ): void {
+	public function test_inner_html_deep_contents( int $inside, bool $full, bool $old_depth, bool $expected, string $inner = 'y' ): void {
 		$outer       = str_repeat( '<div>', 497 );
 		$end_outer   = str_repeat( '</div>', 497 );
-		$deep        = str_repeat( '<div>', $inside ) . 'y' . str_repeat( '</div>', $inside ) . '<p>z</p>';
+		$deep        = str_repeat( '<div>', $inside ) . $inner . str_repeat( '</div>', $inside ) . '<p>z</p>';
 		$old         = $old_depth ? $deep : 'x';
 		$replacement = $old_depth ? 'x' : $deep;
 		$html        = ( $full ? '<!doctype html><body>' : '' ) . $outer . '<section>' . $old . '</section>' . $end_outer;
@@ -790,14 +794,20 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 */
 	public static function data_inner_html_deep_contents(): array {
 		return array(
-			'Fragment at 512, new' => array( 13, false, false, true ),
-			'Fragment at 513, new' => array( 14, false, false, false ),
-			'Fragment at 512, old' => array( 13, false, true, true ),
-			'Fragment at 513, old' => array( 14, false, true, false ),
-			'Document at 512, new' => array( 12, true, false, true ),
-			'Document at 513, new' => array( 13, true, false, false ),
-			'Document at 512, old' => array( 12, true, true, true ),
-			'Document at 513, old' => array( 13, true, true, false ),
+			'Fragment at 512, new'         => array( 13, false, false, true ),
+			'Fragment at 513, new'         => array( 14, false, false, false ),
+			'Fragment at 512, old'         => array( 13, false, true, true ),
+			'Fragment at 513, old'         => array( 14, false, true, false ),
+			'Document at 512, new'         => array( 12, true, false, true ),
+			'Document at 513, new'         => array( 13, true, false, false ),
+			'Document at 512, old'         => array( 12, true, true, true ),
+			'Document at 513, old'         => array( 13, true, true, false ),
+			'Fragment at 511, new comment' => array( 12, false, false, true, '<!--c-->' ),
+			'Fragment at 512, new comment' => array( 13, false, false, false, '<!--c-->' ),
+			'Fragment at 512, old comment' => array( 13, false, true, false, '<!--c-->' ),
+			'Document at 511, new comment' => array( 11, true, false, true, '<!--c-->' ),
+			'Document at 512, new comment' => array( 12, true, false, false, '<!--c-->' ),
+			'Document at 512, old comment' => array( 12, true, true, false, '<!--c-->' ),
 		);
 	}
 
@@ -813,6 +823,36 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A deep comment before the target can affect later containment.
+	 */
+	public function test_rejects_deep_comment_in_prefix(): void {
+		$html = '<span><div>' . str_repeat( '<div>', 509 ) . '<!--c-->' . str_repeat( '</div>', 509 ) . '<em id=t>x</em>after</div></span>tail';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'EM' ) );
+		$this->assertFalse( $p->set_inner_html( '</span>y' ) );
+		$this->assertSame( $html, $p->get_updated_html() );
+	}
+
+	/**
+	 * An intervening SPAN keeps the RT end tag within the target.
+	 */
+	public function test_accepts_rt_end_tag_across_span(): void {
+		$html = '<ul><li>x</li><li>b</ul>';
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'LI' ) );
+		$this->assertTrue( $p->set_inner_html( '<rt><span><option>x</rt>y' ) );
+	}
+
+	/**
+	 * An omitted OPTION end tag may precede an OPTGROUP end tag.
+	 */
+	public function test_accepts_omitted_option_end_tag(): void {
+		$p = WP_HTML_Processor::create_fragment( '<select></select>' );
+		$this->assertTrue( $p->next_tag( 'SELECT' ) );
+		$this->assertTrue( $p->set_inner_html( '<optgroup label=g><option>x</optgroup>' ) );
+	}
+
+	/**
 	 * A surviving caller bookmark counts against the later traversal limit.
 	 */
 	public function test_preserves_bookmark_capacity_for_later_traversal(): void {
@@ -820,6 +860,50 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'DIV' ) );
 		$this->assertTrue( $p->set_bookmark( 'target' ) );
 		$this->assertFalse( $p->set_inner_html( '<table><td></td></table>' ) );
+		$this->assertNull( $p->get_last_error() );
+	}
+
+	/**
+	 * Cached verification must observe the caller's bookmark limit.
+	 *
+	 * @dataProvider data_bookmark_peak_bound
+	 *
+	 * @param int  $count    Number of trailing SPAN elements.
+	 * @param bool $expected Whether the held-bookmark edit succeeds.
+	 */
+	public function test_bookmark_peak_bound_with_cached_verifier( int $count, bool $expected ): void {
+		$html  = '<div>x</div><p>y</p>' . str_repeat( '<span>', $count );
+		$fresh = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $fresh->next_tag( 'P' ) );
+		$this->assertTrue( $fresh->set_bookmark( 'held' ) );
+		$this->assertSame( $expected, $fresh->set_inner_html( 'z' ) );
+
+		$cached = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $cached->next_tag( 'DIV' ) );
+		$this->assertTrue( $cached->set_inner_html( 'w' ) );
+		$this->assertTrue( $cached->next_tag( 'P' ) );
+		$this->assertTrue( $cached->set_bookmark( 'held' ) );
+		$this->assertSame( $expected, $cached->set_inner_html( 'z' ) );
+		$this->assertNull( $cached->get_last_error() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_bookmark_peak_bound(): array {
+		return array(
+			'Within limit' => array( 9997, true ),
+			'At limit'     => array( 9998, false ),
+		);
+	}
+
+	/**
+	 * A failed verification must not report a caller bookmark error.
+	 */
+	public function test_bookmark_limit_during_verification_has_no_notice(): void {
+		$p = WP_HTML_Processor::create_fragment( '<div>x</div>' . str_repeat( '<span>', 9999 ) );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( 'z' ) );
 		$this->assertNull( $p->get_last_error() );
 	}
 

@@ -283,12 +283,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private $checking_button_suffix = false;
 
 	/**
-	 * Caller bookmarks held while verifying an inner HTML edit.
+	 * Caller bookmarks held while verifying an inner HTML edit, or null during ordinary traversal.
 	 *
 	 * @since 7.3.0
-	 * @var int
+	 * @var int|null
 	 */
-	private $verification_bookmark_reserve = 0;
+	private $verification_bookmark_reserve = null;
 
 	/** Highest bookmark count this parser reached. */
 	private $bookmark_peak = 0;
@@ -479,8 +479,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 				$this->change_parsing_namespace( $token->integration_node_type ? 'html' : $token->namespace );
 
-				// WebKit does not push an element beyond 512 open elements.
-				if ( $this->checking_inner_html && '#' !== $token->node_name[0] && $this->state->stack_of_open_elements->count() > 512 ) {
+				// WebKit can close the current element when inserting a node beyond 512 open elements.
+				if ( $this->checking_inner_html && '#text' !== $token->node_name && $this->state->stack_of_open_elements->count() > 512 ) {
 					$this->bail( 'Cannot verify more than 512 open elements.' );
 				}
 			}
@@ -2857,6 +2857,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 */
 			case '+BUTTON':
 				if ( $this->state->stack_of_open_elements->has_element_in_scope( 'BUTTON' ) ) {
+					// Browser innerHTML parsing can close a nested BUTTON before its parent.
 					if ( ( $this->checking_inner_html || $this->checking_button_suffix ) && null !== $this->context_node ) {
 						$this->bail( 'Cannot verify a BUTTON inside a BUTTON.' );
 					}
@@ -3609,7 +3610,20 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 		}
 
+		$crossed_implied_end = $this->checking_inner_html && $node !== $this->state->stack_of_open_elements->current_node() && in_array( $token_name, array( 'OPTION', 'OPTGROUP', 'RB', 'RP', 'RT', 'RTC' ), true );
 		$this->generate_implied_end_tags( $token_name );
+		if ( $crossed_implied_end && $node === $this->state->stack_of_open_elements->current_node() ) {
+			// Firefox can close an implied-end ancestor when this end tag crosses another implied-end element.
+			foreach ( $this->state->stack_of_open_elements->walk_up( $node ) as $parent ) {
+				if ( '#' === $parent->node_name[0] ) {
+					continue;
+				}
+				if ( 'html' === $parent->namespace && in_array( $parent->node_name, array( 'DD', 'DT', 'LI', 'OPTGROUP', 'OPTION', 'P', 'RB', 'RP', 'RT', 'RTC' ), true ) ) {
+					$this->bail( 'Cannot verify an implied end tag across another implied-end element.' );
+				}
+				break;
+			}
+		}
 		if ( $node !== $this->state->stack_of_open_elements->current_node() ) {
 			// @todo Record parse error: this error doesn't impact parsing.
 		}
@@ -5339,7 +5353,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return string Name of created bookmark.
 	 */
 	private function bookmark_token() {
-		if ( 0 < $this->verification_bookmark_reserve && count( $this->bookmarks ) + $this->verification_bookmark_reserve >= self::MAX_BOOKMARKS ) {
+		if ( null !== $this->verification_bookmark_reserve && count( $this->bookmarks ) + $this->verification_bookmark_reserve >= self::MAX_BOOKMARKS ) {
 			$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
 			throw new Exception( 'could not allocate bookmark' );
 		}
@@ -5603,13 +5617,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * Forward edits reuse a verified prefix and can skip an unchanged suffix.
 	 * A backward edit or an intervening attribute or text change requires
 	 * a fresh parse. Each edit can copy the whole document, so a series
-	 * of edits can take quadratic time.
+	 * of edits can take quadratic time. Implied elements such as a TBODY
+	 * can also require parsing the remaining document after each edit.
 	 *
-	 * Verification covers tree structure in this parsing context. It does
-	 * not cover the effects of scripts, styles, URLs or duplicate IDs.
+	 * Verification covers tree structure under the HTML fragment parsing
+	 * algorithm for fragments, or full-document parsing for documents.
+	 * Browser-specific innerHTML shortcuts can parse the same fragment
+	 * differently. Verification does not cover the effects of scripts,
+	 * styles, URLs or duplicate IDs.
 	 * The processor may refuse safe edits involving repeated formatting,
 	 * browser-specific elements, or targets deeper than 500 elements.
-	 * It also refuses edits after a prefix with more than 512 open elements.
+	 * It also refuses edits in or after markup nested more than 512 elements deep.
 	 * In full documents, trailing text or comments after BODY or HTML can
 	 * prevent verification.
 	 *
@@ -5828,8 +5846,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return bool Whether the parser reached the same start tag.
 	 */
 	private function verify_opener( WP_HTML_Span $opener, array $path, string $target_namespace ): bool {
-		$this->checking_inner_html = true;
-		$matched                   = isset( $this->current_element );
+		$this->verification_bookmark_reserve = 0;
+		$this->checking_inner_html           = true;
+		$matched                             = isset( $this->current_element );
 		while ( $matched || $this->next_token() ) {
 			$matched = false;
 			// Scripting changes how NOSCRIPT contents are tokenized.
