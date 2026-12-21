@@ -2857,7 +2857,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 */
 			case '+BUTTON':
 				if ( $this->state->stack_of_open_elements->has_element_in_scope( 'BUTTON' ) ) {
-					// Browser innerHTML parsing can close a nested BUTTON before its parent.
+					// Chromium and WebKit innerHTML fast paths can nest a BUTTON inside an open BUTTON instead of closing it.
 					if ( ( $this->checking_inner_html || $this->checking_button_suffix ) && null !== $this->context_node ) {
 						$this->bail( 'Cannot verify a BUTTON inside a BUTTON.' );
 					}
@@ -5617,8 +5617,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * Forward edits reuse a verified prefix and can skip an unchanged suffix.
 	 * A backward edit or an intervening attribute or text change requires
 	 * a fresh parse. Each edit can copy the whole document, so a series
-	 * of edits can take quadratic time. Implied elements such as a TBODY
-	 * can also require parsing the remaining document after each edit.
+	 * of edits can take quadratic time. Changing the number of implied TBODY,
+	 * TR or COLGROUP elements can require parsing the remaining document
+	 * after each edit.
 	 *
 	 * Verification covers tree structure under the HTML fragment parsing
 	 * algorithm for fragments, or full-document parsing for documents.

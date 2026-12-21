@@ -752,6 +752,21 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Firefox RT across OPTION in document'   => array( '<!doctype html><body><ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', true ),
 			'Firefox OPTGROUP across OPTION in list' => array( '<ul><li>x</li><li>b</ul>', 'LI', '<optgroup><option>x</optgroup>y', false ),
 			'Firefox old RT across OPTION in list'   => array( '<ul><li><rt><option>x</rt>y</li><li>b</ul>', 'LI', 'new', false ),
+			'Firefox OPTION end tag'                 => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<option><rt>x</option>y', false ),
+			'Firefox OPTGROUP end tag'               => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rt>x</optgroup>y', false ),
+			'Firefox RB end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rt>x</rb>y', false ),
+			'Firefox RP end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rt>x</rp>y', false ),
+			'Firefox RT end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rt><rtc>x</rt>y', false ),
+			'Firefox RTC end tag'                    => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rtc><rt>x</rtc>y', false ),
+			'Firefox DT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<dt><rt><option>x</rt>y', false ),
+			'Firefox LI parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rb><rt>x</rb>y', false ),
+			'Firefox OPTGROUP parent'                => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rb><rt>x</rb>y', false ),
+			'Firefox OPTION parent'                  => array( '<select><option>a</option><option>b</select>', 'OPTION', '<rb><rt>x</rb>y', false ),
+			'Firefox P parent'                       => array( '<p>a</p><p>b</p>', 'P', '<rb><rt>x</rb>y', false ),
+			'Firefox RB parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rb><rt>x</rb>y', false ),
+			'Firefox RP parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rp><option>x</rp>y', false ),
+			'Firefox RT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rt><rt><option>x</rt>y', false ),
+			'Firefox RTC parent'                     => array( '<ruby>a<rtc>a</rtc>b</ruby>', 'RTC', '<rp><option>x</rp>y', false ),
 		);
 	}
 
@@ -844,6 +859,15 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
+	 * An RT end tag that closes the current node leaves its parent open.
+	 */
+	public function test_accepts_rt_end_tag_on_current_node(): void {
+		$p = WP_HTML_Processor::create_fragment( '<ul><li>x</li><li>b</ul>' );
+		$this->assertTrue( $p->next_tag( 'LI' ) );
+		$this->assertTrue( $p->set_inner_html( '<rt>x</rt>y' ) );
+	}
+
+	/**
 	 * An omitted OPTION end tag may precede an OPTGROUP end tag.
 	 */
 	public function test_accepts_omitted_option_end_tag(): void {
@@ -885,6 +909,22 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $cached->set_bookmark( 'held' ) );
 		$this->assertSame( $expected, $cached->set_inner_html( 'z' ) );
 		$this->assertNull( $cached->get_last_error() );
+	}
+
+	/**
+	 * Cached verification retains the highest bookmark count across earlier edits.
+	 */
+	public function test_bookmark_peak_bound_after_two_cached_edits(): void {
+		$html = '<div>x</div><em>e</em><p>y</p>' . str_repeat( '<span>', 9998 );
+		$p    = WP_HTML_Processor::create_fragment( $html );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertTrue( $p->set_inner_html( 'w' ) );
+		$this->assertTrue( $p->next_tag( 'EM' ) );
+		$this->assertTrue( $p->set_inner_html( 'v' ) );
+		$this->assertTrue( $p->next_tag( 'P' ) );
+		$this->assertTrue( $p->set_bookmark( 'held' ) );
+		$this->assertFalse( $p->set_inner_html( 'z' ) );
+		$this->assertNull( $p->get_last_error() );
 	}
 
 	/**
