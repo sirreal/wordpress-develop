@@ -292,4 +292,19 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertSame( array( 'HTML', 'BODY', 'B', 'B', 'B', '#text' ), $processor->get_breadcrumbs() );
 		$this->assertSame( array( 'HTML', 'BODY', 'B', 'B', 'B', 'B', '#text' ), $reparsed->get_breadcrumbs() );
 	}
+
+	/**
+	 * @covers ::get_qualified_attribute_name
+	 */
+	public function test_qualified_attribute_name_on_reconstructed_opener_and_eof_closer() {
+		$processor = WP_HTML_Processor::create_fragment( '<p><b class=x>one<p>two' );
+		$this->assertTrue( $processor->next_tag( 'B' ) );
+		$this->assertTrue( $processor->next_tag( 'B' ) );
+		$this->assertSame( 'class', $processor->get_qualified_attribute_name( 'class' ) );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertSame( 'two', $processor->get_modifiable_text() );
+		$this->assertTrue( $processor->next_token() );
+		$this->assertTrue( $processor->is_tag_closer() );
+		$this->assertNull( $processor->get_qualified_attribute_name( 'class' ) );
+	}
 }

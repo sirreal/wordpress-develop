@@ -3301,7 +3301,7 @@ class WP_HTML_Tag_Processor {
 	 * @return string|null
 	 */
 	public function get_qualified_attribute_name( $attribute_name ): ?string {
-		if ( '#tag' !== $this->get_token_type() ) {
+		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
 			return null;
 		}
 

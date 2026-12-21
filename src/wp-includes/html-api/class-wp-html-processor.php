@@ -5532,6 +5532,23 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
+	 * Returns the qualified name of an attribute on the current tag.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string $attribute_name Attribute to adjust.
+	 * @return string|null Qualified name, or null when no tag is matched.
+	 */
+	public function get_qualified_attribute_name( $attribute_name ): ?string {
+		// Reconstructed formatting elements always belong to the HTML namespace.
+		if ( $this->is_virtual() && ! $this->is_tag_closer() && null === $this->current_element->token->bookmark_name ) {
+			return $attribute_name;
+		}
+
+		return parent::get_qualified_attribute_name( $attribute_name );
+	}
+
+	/**
 	 * Adds a new class name to the currently matched tag.
 	 *
 	 * @since 6.6.0 Subclassed for the HTML Processor.
