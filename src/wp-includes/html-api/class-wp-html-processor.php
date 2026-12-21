@@ -107,7 +107,9 @@
  *
  * The processor reconstructs formatting elements and reparents misnested blocks.
  * It stops on markup that requires foster parenting, such as a DIV inside a TABLE
- * that belongs before the table in the DOM.
+ * that belongs before the table in the DOM. If parsing stops on unsupported
+ * input, the reported breadcrumbs reflect only the parsed prefix. A later
+ * end tag in the unparsed input could have moved a block.
  *
  * The following list illustrates some common examples of unexpected HTML inputs that
  * the HTML Processor properly parses and represents:
@@ -5406,9 +5408,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	/**
 	 * Returns the value of a requested attribute from a matched tag opener if that attribute exists.
 	 *
-	 * Reconstructed formatting elements report the attributes parsed from the
-	 * original start tag. Editing that tag does not change copies in the current
-	 * traversal. Parse the result of get_updated_html() to see the edits on copies.
+	 * Reconstructed formatting elements report the attributes parsed before
+	 * edits to the start tag. The three-entry limit compares those same values.
+	 * Reparsing get_updated_html() applies the edits and can therefore change
+	 * both the attributes and the number of reconstructed elements.
 	 *
 	 * Example:
 	 *

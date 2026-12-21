@@ -272,4 +272,24 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 			WP_HTML_Processor::normalize( $html )
 		);
 	}
+
+	/**
+	 * @covers ::reconstruct_active_formatting_elements
+	 */
+	public function test_three_entry_limit_compares_the_parsed_tokens_before_edits() {
+		$processor = WP_HTML_Processor::create_fragment( '<p><b class=x><b class=x><b class=x><b class=x></p>tail' );
+		$this->assertTrue( $processor->next_tag( 'B' ) );
+		$this->assertTrue( $processor->set_attribute( 'class', 'y' ) );
+		$reparsed = WP_HTML_Processor::create_fragment( $processor->get_updated_html() );
+
+		foreach ( array( $processor, $reparsed ) as $cursor ) {
+			while ( $cursor->next_token() && '#text' !== $cursor->get_token_type() ) {
+				continue;
+			}
+			$this->assertSame( 'tail', $cursor->get_modifiable_text() );
+		}
+
+		$this->assertSame( array( 'HTML', 'BODY', 'B', 'B', 'B', '#text' ), $processor->get_breadcrumbs() );
+		$this->assertSame( array( 'HTML', 'BODY', 'B', 'B', 'B', 'B', '#text' ), $reparsed->get_breadcrumbs() );
+	}
 }

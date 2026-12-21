@@ -134,7 +134,7 @@ class WP_HTML_Active_Formatting_Elements {
 		}
 
 		$key = self::equivalence_key( $token );
-		if ( 3 === count( $this->equivalent_entries[ $key ] ?? array() ) ) {
+		if ( 3 <= count( $this->equivalent_entries[ $key ] ?? array() ) ) {
 			$earliest = array_shift( $this->equivalent_entries[ $key ] );
 			array_splice( $this->stack, array_search( $earliest, $this->stack, true ), 1 );
 		}
