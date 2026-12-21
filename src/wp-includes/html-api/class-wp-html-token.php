@@ -34,6 +34,22 @@ class WP_HTML_Token {
 	public $bookmark_name = null;
 
 	/**
+	 * Parsed attributes of a formatting element at creation time.
+	 *
+	 * @since 7.3.0
+	 * @var array<string|int, string|true>
+	 */
+	public $attributes = array();
+
+	/**
+	 * Formatting start tag until its attributes are needed for comparison or copying.
+	 *
+	 * @since 7.3.0
+	 * @var string|null
+	 */
+	public $start_tag = null;
+
+	/**
 	 * Name of node; lowercase names such as "marker" are not HTML elements.
 	 *
 	 * For HTML elements/tags this value should come from WP_HTML_Processor::get_tag().
@@ -106,6 +122,28 @@ class WP_HTML_Token {
 		$this->node_name             = $node_name;
 		$this->has_self_closing_flag = $has_self_closing_flag;
 		$this->on_destroy            = $on_destroy;
+	}
+
+	/**
+	 * Returns the formatting attributes as parsed before any edits to the start tag.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @return array<string|int, string|true> Attributes keyed by name.
+	 */
+	public function get_attributes(): array {
+		if ( null !== $this->start_tag ) {
+			$parser = new WP_HTML_Tag_Processor( $this->start_tag );
+			$parser->next_tag();
+			foreach ( $parser->get_attribute_names_with_prefix( '' ) ?? array() as $name ) {
+				$value = $parser->get_attribute( $name );
+				if ( null !== $value ) {
+					$this->attributes[ $name ] = $value;
+				}
+			}
+			$this->start_tag = null;
+		}
+		return $this->attributes;
 	}
 
 	/**

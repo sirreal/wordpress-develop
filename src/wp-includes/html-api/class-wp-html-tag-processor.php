@@ -796,6 +796,14 @@ class WP_HTML_Tag_Processor {
 	 */
 	protected $bookmarks = array();
 
+	/**
+	 * Bookmark limit of the processor that requested a lookahead scan.
+	 *
+	 * @since 7.3.0
+	 * @var int|null
+	 */
+	private $lookahead_bookmark_limit = null;
+
 	const ADD_CLASS    = true;
 	const REMOVE_CLASS = false;
 	const SKIP_CLASS   = null;
@@ -885,6 +893,22 @@ class WP_HTML_Tag_Processor {
 			$html = '';
 		}
 		$this->html = $html;
+	}
+
+	/**
+	 * Positions a fresh tokenizer at the next token in the same input.
+	 *
+	 * @since 7.3.0
+	 * @ignore
+	 *
+	 * @param WP_HTML_Tag_Processor $target Tokenizer for the lookahead scan.
+	 */
+	protected function copy_tokenizer_position( WP_HTML_Tag_Processor $target ): void {
+		$target->bytes_already_parsed     = $this->bytes_already_parsed;
+		$target->skip_newline_at          = $this->skip_newline_at;
+		$target->parsing_namespace        = $this->parsing_namespace;
+		$target->compat_mode              = $this->compat_mode;
+		$target->lookahead_bookmark_limit = static::MAX_BOOKMARKS;
 	}
 
 	/**
@@ -1230,7 +1254,7 @@ class WP_HTML_Tag_Processor {
 	 * @return Generator<int, non-empty-string>
 	 */
 	public function class_list() {
-		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
+		if ( '#tag' !== $this->get_token_type() ) {
 			return;
 		}
 
@@ -1280,7 +1304,7 @@ class WP_HTML_Tag_Processor {
 	 * @return bool|null Whether the matched tag contains the given class name, or null if not matched.
 	 */
 	public function has_class( $wanted_class ): ?bool {
-		if ( self::STATE_MATCHED_TAG !== $this->parser_state ) {
+		if ( '#tag' !== $this->get_token_type() ) {
 			return null;
 		}
 
@@ -1389,7 +1413,12 @@ class WP_HTML_Tag_Processor {
 			return false;
 		}
 
-		if ( ! array_key_exists( $name, $this->bookmarks ) && count( $this->bookmarks ) >= static::MAX_BOOKMARKS ) {
+		if ( ! array_key_exists( $name, $this->bookmarks ) && count( $this->bookmarks ) >= ( $this->lookahead_bookmark_limit ?? static::MAX_BOOKMARKS ) ) {
+			// Report the limit only when the caller reaches this token.
+			if ( null !== $this->lookahead_bookmark_limit ) {
+				return false;
+			}
+
 			_doing_it_wrong(
 				__METHOD__,
 				__( 'Too many bookmarks: cannot create any more.' ),

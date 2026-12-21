@@ -30,6 +30,35 @@
  */
 class WP_HTML_Open_Elements {
 	/**
+	 * Elements that end the search for a node in ordinary scope.
+	 *
+	 * @since 7.3.0
+	 */
+	private const SCOPE_BOUNDARIES = array(
+		'APPLET',
+		'CAPTION',
+		'HTML',
+		'TABLE',
+		'TD',
+		'TH',
+		'MARQUEE',
+		'OBJECT',
+		'SELECT',
+		'TEMPLATE',
+
+		'math MI',
+		'math MO',
+		'math MN',
+		'math MS',
+		'math MTEXT',
+		'math ANNOTATION-XML',
+
+		'svg FOREIGNOBJECT',
+		'svg DESC',
+		'svg TITLE',
+	);
+
+	/**
 	 * Holds the stack of open element references.
 	 *
 	 * @since 6.4.0
@@ -39,18 +68,13 @@ class WP_HTML_Open_Elements {
 	public $stack = array();
 
 	/**
-	 * Whether a P element is in button scope currently.
+	 * P elements and subsequent button scope boundaries, in stack order by object ID.
+	 * The last entry is true for a P and false for a boundary.
 	 *
-	 * This class optimizes scope lookup by pre-calculating
-	 * this value when elements are added and removed to the
-	 * stack of open elements which might change its value.
-	 * This avoids frequent iteration over the stack.
-	 *
-	 * @since 6.4.0
-	 *
-	 * @var bool
+	 * @since 7.3.0
+	 * @var array<int, bool>
 	 */
-	private $has_p_in_button_scope = false;
+	private $button_scope = array();
 
 	/**
 	 * A function that will be called when an item is popped off the stack of open elements.
@@ -242,12 +266,25 @@ class WP_HTML_Open_Elements {
 	 * @return bool Whether the element was found in a specific scope.
 	 */
 	public function has_element_in_specific_scope( string $tag_name, $termination_list ): bool {
+		return $this->matches_in_scope( $tag_name, $termination_list );
+	}
+
+	/**
+	 * Searches from the current node to the first scope boundary.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param string|WP_HTML_Token $tag_name         Name or specific element to find.
+	 * @param string[]             $termination_list Elements that terminate the search.
+	 * @return bool Whether the element is in the specified scope.
+	 */
+	private function matches_in_scope( $tag_name, $termination_list ): bool {
 		foreach ( $this->walk_up() as $node ) {
 			$namespaced_name = 'html' === $node->namespace
 				? $node->node_name
 				: "{$node->namespace} {$node->node_name}";
 
-			if ( $namespaced_name === $tag_name ) {
+			if ( $node === $tag_name || $namespaced_name === $tag_name ) {
 				return true;
 			}
 
@@ -302,32 +339,19 @@ class WP_HTML_Open_Elements {
 	 * @return bool Whether given element is in scope.
 	 */
 	public function has_element_in_scope( string $tag_name ): bool {
-		return $this->has_element_in_specific_scope(
-			$tag_name,
-			array(
-				'APPLET',
-				'CAPTION',
-				'HTML',
-				'TABLE',
-				'TD',
-				'TH',
-				'MARQUEE',
-				'OBJECT',
-				'SELECT',
-				'TEMPLATE',
+		return $this->has_element_in_specific_scope( $tag_name, self::SCOPE_BOUNDARIES );
+	}
 
-				'math MI',
-				'math MO',
-				'math MN',
-				'math MS',
-				'math MTEXT',
-				'math ANNOTATION-XML',
-
-				'svg FOREIGNOBJECT',
-				'svg DESC',
-				'svg TITLE',
-			)
-		);
+	/**
+	 * Checks for a specific element, even when another has the same tag name.
+	 *
+	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $node Element to find.
+	 * @return bool Whether this element is in scope.
+	 */
+	public function has_node_in_scope( WP_HTML_Token $node ): bool {
+		return $this->matches_in_scope( $node, self::SCOPE_BOUNDARIES );
 	}
 
 	/**
@@ -496,7 +520,7 @@ class WP_HTML_Open_Elements {
 	 * @return bool Whether a P is in BUTTON scope.
 	 */
 	public function has_p_in_button_scope(): bool {
-		return $this->has_p_in_button_scope;
+		return $this->button_scope && $this->button_scope[ array_key_last( $this->button_scope ) ];
 	}
 
 	/**
@@ -575,7 +599,7 @@ class WP_HTML_Open_Elements {
 	 */
 	public function remove_node( WP_HTML_Token $token ): bool {
 		foreach ( $this->walk_up() as $position_from_end => $item ) {
-			if ( $token->bookmark_name !== $item->bookmark_name ) {
+			if ( $token !== $item ) {
 				continue;
 			}
 
@@ -659,13 +683,7 @@ class WP_HTML_Open_Elements {
 	 */
 
 	/**
-	 * Updates internal flags after adding an element.
-	 *
-	 * Certain conditions (such as "has_p_in_button_scope") are maintained here as
-	 * flags that are only modified when adding and removing elements. This allows
-	 * the HTML Processor to quickly check for these conditions instead of iterating
-	 * over the open stack elements upon each new tag it encounters. These flags,
-	 * however, need to be maintained as items are added and removed from the stack.
+	 * Updates paragraph scope after adding an element.
 	 *
 	 * @since 6.4.0
 	 *
@@ -676,37 +694,10 @@ class WP_HTML_Open_Elements {
 			? $item->node_name
 			: "{$item->namespace} {$item->node_name}";
 
-		/*
-		 * When adding support for new elements, expand this switch to trap
-		 * cases where the precalculated value needs to change.
-		 */
-		switch ( $namespaced_name ) {
-			case 'APPLET':
-			case 'BUTTON':
-			case 'CAPTION':
-			case 'HTML':
-			case 'TABLE':
-			case 'TD':
-			case 'TH':
-			case 'MARQUEE':
-			case 'OBJECT':
-			case 'SELECT':
-			case 'TEMPLATE':
-			case 'math MI':
-			case 'math MO':
-			case 'math MN':
-			case 'math MS':
-			case 'math MTEXT':
-			case 'math ANNOTATION-XML':
-			case 'svg FOREIGNOBJECT':
-			case 'svg DESC':
-			case 'svg TITLE':
-				$this->has_p_in_button_scope = false;
-				break;
-
-			case 'P':
-				$this->has_p_in_button_scope = true;
-				break;
+		if ( 'P' === $namespaced_name ) {
+			$this->button_scope[ spl_object_id( $item ) ] = true;
+		} elseif ( $this->button_scope && ( 'BUTTON' === $namespaced_name || in_array( $namespaced_name, self::SCOPE_BOUNDARIES, true ) ) ) {
+			$this->button_scope[ spl_object_id( $item ) ] = false;
 		}
 
 		if ( null !== $this->push_handler ) {
@@ -715,51 +706,15 @@ class WP_HTML_Open_Elements {
 	}
 
 	/**
-	 * Updates internal flags after removing an element.
-	 *
-	 * Certain conditions (such as "has_p_in_button_scope") are maintained here as
-	 * flags that are only modified when adding and removing elements. This allows
-	 * the HTML Processor to quickly check for these conditions instead of iterating
-	 * over the open stack elements upon each new tag it encounters. These flags,
-	 * however, need to be maintained as items are added and removed from the stack.
+	 * Updates paragraph scope after removing an element.
 	 *
 	 * @since 6.4.0
 	 *
 	 * @param WP_HTML_Token $item Element that was removed from the stack of open elements.
 	 */
 	public function after_element_pop( WP_HTML_Token $item ): void {
-		/*
-		 * When adding support for new elements, expand this switch to trap
-		 * cases where the precalculated value needs to change.
-		 */
-		$namespaced_name = 'html' === $item->namespace
-			? $item->node_name
-			: "{$item->namespace} {$item->node_name}";
-
-		switch ( $namespaced_name ) {
-			case 'APPLET':
-			case 'BUTTON':
-			case 'CAPTION':
-			case 'HTML':
-			case 'P':
-			case 'TABLE':
-			case 'TD':
-			case 'TH':
-			case 'MARQUEE':
-			case 'OBJECT':
-			case 'SELECT':
-			case 'TEMPLATE':
-			case 'math MI':
-			case 'math MO':
-			case 'math MN':
-			case 'math MS':
-			case 'math MTEXT':
-			case 'math ANNOTATION-XML':
-			case 'svg FOREIGNOBJECT':
-			case 'svg DESC':
-			case 'svg TITLE':
-				$this->has_p_in_button_scope = $this->has_element_in_button_scope( 'P' );
-				break;
+		if ( $this->button_scope ) {
+			unset( $this->button_scope[ spl_object_id( $item ) ] );
 		}
 
 		if ( null !== $this->pop_handler ) {

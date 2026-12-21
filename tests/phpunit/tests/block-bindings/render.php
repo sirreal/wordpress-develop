@@ -100,6 +100,16 @@ HTML
 				,
 				'<div class="wp-block-button"><a class="wp-block-button__link wp-element-button">test source value</a></div>',
 			),
+			'virtual closer'  => array(
+				'text',
+				'<!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button">Click<p>here</a></div><!-- /wp:button -->',
+				'<div class="wp-block-button"><a class="wp-block-button__link wp-element-button">Click<p>here</a></div>',
+			),
+			'adopted caption' => array(
+				'caption',
+				'<!-- wp:image --><figure class="wp-block-image"><img src="breakfast.jpg" alt=""/><b><figcaption class="wp-element-caption">cap</b>tion</figcaption></figure><!-- /wp:image -->',
+				'<figure class="wp-block-image"><img src="breakfast.jpg" alt=""/><b><figcaption class="wp-element-caption">cap</b>tion</figcaption></figure>',
+			),
 			'image block'     => array(
 				'caption',
 				<<<HTML
