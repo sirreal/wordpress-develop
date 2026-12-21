@@ -224,11 +224,13 @@ function the_content_feed( $feed_type = null ) {
 }
 
 /**
- * Displays the post excerpt for the feed.
+ * Retrieves the post excerpt for the feed.
  *
- * @since 0.71
+ * @since 7.3.0
+ *
+ * @return string The filtered post excerpt.
  */
-function the_excerpt_rss() {
+function get_the_excerpt_rss() {
 	$output = get_the_excerpt();
 	/**
 	 * Filters the post excerpt for a feed.
@@ -237,7 +239,16 @@ function the_excerpt_rss() {
 	 *
 	 * @param string $output The current post excerpt.
 	 */
-	echo apply_filters( 'the_excerpt_rss', $output );
+	return apply_filters( 'the_excerpt_rss', $output );
+}
+
+/**
+ * Displays the post excerpt for the feed.
+ *
+ * @since 0.71
+ */
+function the_excerpt_rss() {
+	echo get_the_excerpt_rss();
 }
 
 /**
@@ -423,11 +434,11 @@ function get_the_category_rss( $type = null ) {
 
 	foreach ( $cat_names as $cat_name ) {
 		if ( 'rdf' === $type ) {
-			$the_list .= "\t\t<dc:subject><![CDATA[$cat_name]]></dc:subject>\n";
+			$the_list .= "\t\t<dc:subject>" . wp_encode_text_as_xml_cdata_section( $cat_name ) . "</dc:subject>\n";
 		} elseif ( 'atom' === $type ) {
 			$the_list .= sprintf( '<category scheme="%1$s" term="%2$s" />', esc_attr( $atom_scheme ), esc_attr( $cat_name ) );
 		} else {
-			$the_list .= "\t\t<category><![CDATA[" . html_entity_decode( $cat_name, ENT_COMPAT, $blog_charset ) . "]]></category>\n";
+			$the_list .= "\t\t<category>" . wp_encode_text_as_xml_cdata_section( html_entity_decode( $cat_name, ENT_COMPAT, $blog_charset ) ) . "</category>\n";
 		}
 	}
 

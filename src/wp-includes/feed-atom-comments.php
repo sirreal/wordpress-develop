@@ -111,9 +111,13 @@ while ( have_comments() ) :
 		<published><?php echo mysql2date( 'Y-m-d\TH:i:s\Z', get_comment_time( 'Y-m-d H:i:s', true, false ), false ); ?></published>
 
 		<?php if ( post_password_required( $comment_post ) ) : ?>
-			<content type="html" xml:base="<?php comment_link(); ?>"><![CDATA[<?php echo get_the_password_form(); ?>]]></content>
+			<content type="html" xml:base="<?php comment_link(); ?>"><?php echo wp_encode_text_as_xml_cdata_section( get_the_password_form() ); ?></content>
 		<?php else : ?>
-			<content type="html" xml:base="<?php comment_link(); ?>"><![CDATA[<?php comment_text(); ?>]]></content>
+			<?php
+			/** This filter is documented in wp-includes/comment-template.php */
+			$comment_text = apply_filters( 'comment_text', get_comment_text(), get_comment(), array() );
+			?>
+			<content type="html" xml:base="<?php comment_link(); ?>"><?php echo wp_encode_text_as_xml_cdata_section( $comment_text ); ?></content>
 		<?php endif; // End if post_password_required(). ?>
 
 		<?php

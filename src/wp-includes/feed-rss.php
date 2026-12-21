@@ -32,7 +32,7 @@ while ( have_posts() ) :
 	?>
 	<item>
 		<title><?php the_title_rss(); ?></title>
-		<description><![CDATA[<?php the_excerpt_rss(); ?>]]></description>
+		<description><?php echo wp_encode_text_as_xml_cdata_section( get_the_excerpt_rss() ); ?></description>
 		<link><?php the_permalink_rss(); ?></link>
 		<?php
 		/**
