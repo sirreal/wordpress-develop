@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit
+		xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.6/phpunit.xsd"
+		bootstrap="fuzz/bootstrap.php"
+		cacheResult="false"
+		colors="true"
+		convertDeprecationsToExceptions="true"
+		failOnRisky="true"
+		failOnWarning="true"
+		failOnEmptyTestSuite="true"
+		beStrictAboutOutputDuringTests="true"
+		>
+	<testsuites>
+		<testsuite name="fuzz">
+			<directory suffix="Test.php">fuzz</directory>
+		</testsuite>
+	</testsuites>
+	<php>
+		<ini name="error_reporting" value="-1" />
+	</php>
+</phpunit>
