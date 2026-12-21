@@ -244,6 +244,13 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private $adoptions = array();
 
 	/**
+	 * After buffering this many moves, only track blocks already open.
+	 *
+	 * @since 7.3.0
+	 */
+	private const ADOPTION_BUFFER_THRESHOLD = 256;
+
+	/**
 	 * Out-of-scope anchors that close after their open child, by child object ID.
 	 *
 	 * @since 7.3.0
@@ -468,9 +475,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 		$this->state->stack_of_open_elements->set_pop_handler(
 			function ( WP_HTML_Token $token ): void {
-				// A token that closes this block can open its next sibling.
+				// Both pop() and remove_node() end the scan when the block leaves the stack.
 				if ( $token === $this->lookahead_block ) {
-					$this->scanned_through = $this->bookmark_counter - 1;
+					// A token that closes this block can open its next sibling.
+					$this->scanned_through = min( $this->scanned_through, $this->bookmark_counter - 1 );
 					$this->lookahead_block = null;
 				}
 
@@ -5534,6 +5542,9 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	/**
 	 * Returns the qualified name of an attribute on the current tag.
 	 *
+	 * Only start tags have attributes. On virtual closers the result depends
+	 * on the underlying tokenizer position.
+	 *
 	 * @since 7.3.0
 	 *
 	 * @param string $attribute_name Attribute to adjust.
@@ -6374,11 +6385,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 * and formatting copies change, so scope flags and the namespace stay valid.
 			 */
 			$removed = array_splice( $open->stack, $start, $end - $start + 1, array_merge( $parents, array( $block, $child ) ) );
-			if ( $this->is_looking_ahead ) {
+			if ( $this->lookahead_block && $block->bookmark_name >= $this->lookahead_block->bookmark_name && $block->bookmark_name <= $this->scanned_through ) {
 				array_pop( $removed );
 				$this->record_adoption( $block, $removed, $parents, $child );
 			} elseif ( $this->deferred_anchors ) {
-				// The scan has scheduled the virtual closers for the block and its ancestors.
+				// Discard anchor closers for nodes removed without a pop.
 				foreach ( $removed as $node ) {
 					unset( $this->deferred_anchors[ spl_object_id( $node ) ] );
 				}
@@ -6425,6 +6436,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			);
 		}
 
+		// Finish open blocks even when inner blocks move first, or each ancestor could require a new scan.
+		if ( count( $this->adoptions ) >= self::ADOPTION_BUFFER_THRESHOLD && PHP_INT_MAX === $this->scanned_through ) {
+			$this->scanned_through = $this->bookmark_counter;
+		}
+
 		$this->close_deferred_anchor( $block, $this->adoptions[ $key ]['before'] );
 		foreach ( array_reverse( $removed ) as $node ) {
 			$closer                              = new WP_HTML_Token( null, $node->node_name, false );
@@ -6456,7 +6472,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				continue;
 			}
 
-			// Scan each range once, even when many entries are off the stack or out of scope.
+			// Reuse moves already recorded for this block.
 			if ( $this->bookmark_counter > $this->scanned_through ) {
 				$entry = $this->state->active_formatting_elements->current_node();
 				if ( $entry && 'marker' !== $entry->node_name && $this->state->stack_of_open_elements->contains_node( $block ) ) {
@@ -6494,14 +6510,16 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$scan->state->active_formatting_elements = clone $this->state->active_formatting_elements;
 		$scan->is_looking_ahead                  = true;
 		$scan->lookahead_block                   = $block;
+		$scan->scanned_through                   = PHP_INT_MAX;
 		$scan->set_stack_handlers();
 
 		while ( $scan->lookahead_block && $scan->state->active_formatting_elements->count() && $scan->step() ) {
 			$scan->element_queue = array();
 		}
 
+		// The editing cursor has consumed the previous range of buffered moves.
 		$this->adoptions       = $scan->adoptions;
-		$this->scanned_through = $scan->lookahead_block ? $scan->bookmark_counter : $scan->scanned_through;
+		$this->scanned_through = min( $scan->bookmark_counter, $scan->scanned_through );
 
 		// Break the reference cycles between the scan and its callbacks.
 		unset( $scan->state, $scan->element_queue, $scan->release_internal_bookmark_on_destruct );

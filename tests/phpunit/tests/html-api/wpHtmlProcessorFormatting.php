@@ -28,6 +28,14 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 	 */
 	public static function data_misnested_formatting() {
 		return array(
+			'The enclosing SECTION moves after many inner paragraphs' => array(
+				'<b><section>' . str_repeat( '<i><p>x</i>y</p>', 300 ) . '</b>z</section>',
+				'<b></b><section><b>' . str_repeat( '<i></i><p><i>x</i>y</p>', 300 ) . '</b>z</section>',
+			),
+			'BUTTON opens before the first P'              => array(
+				'<b>1<button><p>2</b>3',
+				'<b>1</b><button><b></b><p><b>2</b>3</p></button>',
+			),
 			'The next P closes the first P and moves out of B' => array(
 				'<b><p>one<p>two</b>three',
 				'<b><p>one</p></b><p><b>two</b>three</p>',
