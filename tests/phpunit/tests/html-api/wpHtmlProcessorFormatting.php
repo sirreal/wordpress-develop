@@ -28,6 +28,18 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 	 */
 	public static function data_misnested_formatting() {
 		return array(
+			'The next P closes the first P and moves out of B' => array(
+				'<b><p>one<p>two</b>three',
+				'<b><p>one</p></b><p><b>two</b>three</p>',
+			),
+			'Adoption after an explicit sibling close'     => array(
+				'<b><div>one</div><div>two</b>three',
+				'<b><div>one</div></b><div><b>two</b>three</div>',
+			),
+			'The inner P moves before the outer DIV'       => array(
+				'<b><div><i><p>x</i>y</p></b>z</div>',
+				'<b></b><div><b><i></i><p><i>x</i>y</p></b>z</div>',
+			),
 			'Reconstruct the same entries twice in list order' => array(
 				'<p><b title=x><i>A<p>B<p>C</i>D</b>E',
 				'<p><b title="x"><i>A</i></b></p><p><b title="x"><i>B</i></b></p><p><b title="x"><i>C</i>D</b>E</p>',

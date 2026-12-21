@@ -266,6 +266,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	private $is_looking_ahead = false;
 
 	/**
+	 * Block whose final parent the scan must determine.
+	 *
+	 * @since 7.3.0
+	 * @var WP_HTML_Token|null
+	 */
+	private $lookahead_block = null;
+
+	/**
 	 * Stores the current breadcrumbs.
 	 *
 	 * @since 6.7.0
@@ -458,6 +466,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 		$this->state->stack_of_open_elements->set_pop_handler(
 			function ( WP_HTML_Token $token ): void {
+				// A token that closes this block can open its next sibling.
+				if ( $token === $this->lookahead_block ) {
+					$this->scanned_through = $this->bookmark_counter - 1;
+					$this->lookahead_block = null;
+				}
+
 				if ( ! $this->is_looking_ahead ) {
 					$is_source             = isset( $this->state->current_token ) && $this->is_tag_closer() && $token->node_name === $this->state->current_token->node_name;
 					$this->element_queue[] = new WP_HTML_Stack_Event( $token, WP_HTML_Stack_Event::POP, $is_source ? 'real' : 'virtual' );
@@ -6425,8 +6439,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			// Scan each range once, even when many entries are off the stack or out of scope.
 			if ( $this->bookmark_counter > $this->scanned_through ) {
 				$entry = $this->state->active_formatting_elements->current_node();
-				if ( $entry && 'marker' !== $entry->node_name ) {
-					$this->scan_for_adoptions();
+				if ( $entry && 'marker' !== $entry->node_name && $this->state->stack_of_open_elements->contains_node( $block ) ) {
+					$this->scan_for_adoptions( $block );
 				}
 			}
 
@@ -6441,11 +6455,13 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	}
 
 	/**
-	 * Scans until the list of active formatting elements is empty or parsing stops.
+	 * Scans until the block closes, the formatting list empties or parsing stops.
 	 *
 	 * @since 7.3.0
+	 *
+	 * @param WP_HTML_Token $block Block that might move.
 	 */
-	private function scan_for_adoptions(): void {
+	private function scan_for_adoptions( WP_HTML_Token $block ): void {
 		// A subclass may forbid cloning or perform work in its public traversal methods.
 		$scan = new self( $this->html, self::CONSTRUCTOR_UNLOCK_CODE );
 		$this->copy_tokenizer_position( $scan );
@@ -6457,14 +6473,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$scan->state->stack_of_open_elements     = clone $this->state->stack_of_open_elements;
 		$scan->state->active_formatting_elements = clone $this->state->active_formatting_elements;
 		$scan->is_looking_ahead                  = true;
+		$scan->lookahead_block                   = $block;
 		$scan->set_stack_handlers();
 
-		while ( $scan->state->active_formatting_elements->count() && $scan->step() ) {
+		while ( $scan->lookahead_block && $scan->state->active_formatting_elements->count() && $scan->step() ) {
 			$scan->element_queue = array();
 		}
 
 		$this->adoptions       = $scan->adoptions;
-		$this->scanned_through = $scan->bookmark_counter;
+		$this->scanned_through = $scan->lookahead_block ? $scan->bookmark_counter : $scan->scanned_through;
 
 		// Break the reference cycles between the scan and its callbacks.
 		unset( $scan->state, $scan->element_queue, $scan->release_internal_bookmark_on_destruct );
