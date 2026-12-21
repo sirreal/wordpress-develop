@@ -249,4 +249,15 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 		$this->assertTrue( $processor->next_tag( 'DIV' ) );
 		$this->assertSame( array( 'HTML', 'BODY', 'DIV' ), $processor->get_breadcrumbs() );
 	}
+
+	/**
+	 * @covers WP_HTML_Open_Elements::has_p_in_button_scope
+	 */
+	public function test_adopted_paragraph_inside_button_scope() {
+		$html = '<p>outer<button><b><p>inner</b></p></button>tail<p>next';
+		$this->assertSame(
+			'<p>outer<button><b></b><p><b>inner</b></p></button>tail</p><p>next</p>',
+			WP_HTML_Processor::normalize( $html )
+		);
+	}
 }
