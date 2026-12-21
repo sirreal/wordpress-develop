@@ -237,18 +237,20 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 	/**
 	 * Virtual events before and after each reparented block, by internal bookmark.
+	 * A true entry marks a moved descendant whose events are deferred until its start tag.
 	 *
 	 * @since 7.3.0
-	 * @var array
+	 * @var array<int, true|array{before: WP_HTML_Stack_Event[], after: WP_HTML_Stack_Event[]}>
 	 */
 	private $adoptions = array();
 
 	/**
-	 * After buffering this many moves, only track blocks already open.
+	 * Whether to record only the positions of moves inside the block being scanned.
 	 *
 	 * @since 7.3.0
+	 * @var bool
 	 */
-	private const ADOPTION_BUFFER_THRESHOLD = 256;
+	private $defer_nested_adoptions = false;
 
 	/**
 	 * Out-of-scope anchors that close after their open child, by child object ID.
@@ -478,7 +480,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				// Both pop() and remove_node() end the scan when the block leaves the stack.
 				if ( $token === $this->lookahead_block ) {
 					// A token that closes this block can open its next sibling.
-					$this->scanned_through = min( $this->scanned_through, $this->bookmark_counter - 1 );
+					$this->scanned_through = $this->bookmark_counter - 1;
 					$this->lookahead_block = null;
 				}
 
@@ -6385,10 +6387,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			 * and formatting copies change, so scope flags and the namespace stay valid.
 			 */
 			$removed = array_splice( $open->stack, $start, $end - $start + 1, array_merge( $parents, array( $block, $child ) ) );
-			if ( $this->lookahead_block && $block->bookmark_name >= $this->lookahead_block->bookmark_name && $block->bookmark_name <= $this->scanned_through ) {
-				array_pop( $removed );
-				$this->record_adoption( $block, $removed, $parents, $child );
-			} elseif ( $this->deferred_anchors ) {
+			if ( $this->lookahead_block && $block->bookmark_name >= $this->lookahead_block->bookmark_name ) {
+				if ( $block === $this->lookahead_block || ! $this->defer_nested_adoptions ) {
+					array_pop( $removed );
+					$this->record_adoption( $block, $removed, $parents, $child );
+					continue;
+				}
+
+				$this->adoptions[ $block->bookmark_name ] = true;
+			}
+
+			if ( $this->deferred_anchors ) {
 				// Discard anchor closers for nodes removed without a pop.
 				foreach ( $removed as $node ) {
 					unset( $this->deferred_anchors[ spl_object_id( $node ) ] );
@@ -6436,11 +6445,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			);
 		}
 
-		// Finish open blocks even when inner blocks move first, or each ancestor could require a new scan.
-		if ( count( $this->adoptions ) >= self::ADOPTION_BUFFER_THRESHOLD && PHP_INT_MAX === $this->scanned_through ) {
-			$this->scanned_through = $this->bookmark_counter;
-		}
-
 		$this->close_deferred_anchor( $block, $this->adoptions[ $key ]['before'] );
 		foreach ( array_reverse( $removed ) as $node ) {
 			$closer                              = new WP_HTML_Token( null, $node->node_name, false );
@@ -6472,15 +6476,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				continue;
 			}
 
-			// Reuse moves already recorded for this block.
-			if ( $this->bookmark_counter > $this->scanned_through ) {
+			$key = $block->bookmark_name;
+			if ( true === ( $this->adoptions[ $key ] ?? null ) ) {
+				unset( $this->adoptions[ $key ] );
+				$this->scan_for_adoptions( $block, true );
+			} elseif ( $this->bookmark_counter > $this->scanned_through ) {
 				$entry = $this->state->active_formatting_elements->current_node();
 				if ( $entry && 'marker' !== $entry->node_name && $this->state->stack_of_open_elements->contains_node( $block ) ) {
 					$this->scan_for_adoptions( $block );
 				}
 			}
 
-			$key = $block->bookmark_name;
 			if ( isset( $this->adoptions[ $key ] ) ) {
 				$event->is_adopted = true;
 				$events            = $this->adoptions[ $key ];
@@ -6493,11 +6499,16 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	/**
 	 * Scans until the block closes, the formatting list empties or parsing stops.
 	 *
+	 * The first scan records the positions of moved descendants. On reaching
+	 * such a descendant, collect all events in its subtree in one pass so
+	 * deeper descendants won't start overlapping scans.
+	 *
 	 * @since 7.3.0
 	 *
-	 * @param WP_HTML_Token $block Block that might move.
+	 * @param WP_HTML_Token $block     Block that might move.
+	 * @param bool          $is_replay Whether this block moved in an earlier scan.
 	 */
-	private function scan_for_adoptions( WP_HTML_Token $block ): void {
+	private function scan_for_adoptions( WP_HTML_Token $block, bool $is_replay = false ): void {
 		// A subclass may forbid cloning or perform work in its public traversal methods.
 		$scan = new self( $this->html, self::CONSTRUCTOR_UNLOCK_CODE );
 		$this->copy_tokenizer_position( $scan );
@@ -6510,16 +6521,22 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		$scan->state->active_formatting_elements = clone $this->state->active_formatting_elements;
 		$scan->is_looking_ahead                  = true;
 		$scan->lookahead_block                   = $block;
-		$scan->scanned_through                   = PHP_INT_MAX;
+		$scan->defer_nested_adoptions            = ! $is_replay;
 		$scan->set_stack_handlers();
 
 		while ( $scan->lookahead_block && $scan->state->active_formatting_elements->count() && $scan->step() ) {
 			$scan->element_queue = array();
 		}
 
-		// The editing cursor has consumed the previous range of buffered moves.
-		$this->adoptions       = $scan->adoptions;
-		$this->scanned_through = min( $scan->bookmark_counter, $scan->scanned_through );
+		if ( $is_replay ) {
+			// Preserve the positions of moved siblings beyond this subtree.
+			foreach ( $scan->adoptions as $key => $events ) {
+				$this->adoptions[ $key ] = $events;
+			}
+		} else {
+			$this->adoptions       = $scan->adoptions;
+			$this->scanned_through = $scan->lookahead_block ? $scan->bookmark_counter : $scan->scanned_through;
+		}
 
 		// Break the reference cycles between the scan and its callbacks.
 		unset( $scan->state, $scan->element_queue, $scan->release_internal_bookmark_on_destruct );

@@ -28,6 +28,14 @@ class Tests_HtmlApi_WpHtmlProcessorFormatting extends WP_UnitTestCase {
 	 */
 	public static function data_misnested_formatting() {
 		return array(
+			'Each nested DIV opens after many adopted paragraphs' => array(
+				'<b>' . str_repeat( '<div>' . str_repeat( '<i><p>x</i>y</p>', 257 ), 3 ) . '</div></div></div></b>',
+				'<b>' . str_repeat( '<div>' . str_repeat( '<i></i><p><i>x</i>y</p>', 257 ), 3 ) . '</div></div></div></b>',
+			),
+			'Moving the DIV and its child P preserves the next P move' => array(
+				'<b><section><i><div><u><p>x</u>y</p></i>z</div><em><p>a</em>b</p></b>c</section>',
+				'<b></b><section><b><i></i><div><i><u></u><p><u>x</u>y</p></i>z</div><em></em><p><em>a</em>b</p></b>c</section>',
+			),
 			'The enclosing SECTION moves after many inner paragraphs' => array(
 				'<b><section>' . str_repeat( '<i><p>x</i>y</p>', 300 ) . '</b>z</section>',
 				'<b></b><section><b>' . str_repeat( '<i></i><p><i>x</i>y</p>', 300 ) . '</b>z</section>',
