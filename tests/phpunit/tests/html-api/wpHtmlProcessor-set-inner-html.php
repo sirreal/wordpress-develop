@@ -928,6 +928,24 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Cached verification includes bookmarks created by the replacement.
+	 */
+	public function test_bookmark_peak_bound_after_implied_table_body(): void {
+		$p = WP_HTML_Processor::create_fragment( '<div>x</div><p>y</p>' . str_repeat( '<span>', 9997 ) );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertTrue( $p->set_inner_html( '<table><tr><td>a</td></tr></table>' ) );
+		$this->assertTrue( $p->next_tag( 'P' ) );
+		$this->assertTrue( $p->set_bookmark( 'held' ) );
+		$this->assertFalse( $p->set_inner_html( 'z' ) );
+		$this->assertNull( $p->get_last_error() );
+
+		$fresh = WP_HTML_Processor::create_fragment( $p->get_updated_html() );
+		$this->assertTrue( $fresh->next_tag( 'P' ) );
+		$this->assertTrue( $fresh->set_bookmark( 'held' ) );
+		$this->assertFalse( $fresh->set_inner_html( 'z' ) );
+	}
+
+	/**
 	 * @return array[]
 	 */
 	public static function data_bookmark_peak_bound(): array {

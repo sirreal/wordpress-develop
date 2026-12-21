@@ -5618,8 +5618,8 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * A backward edit or an intervening attribute or text change requires
 	 * a fresh parse. Each edit can copy the whole document, so a series
 	 * of edits can take quadratic time. Changing the number of implied TBODY,
-	 * TR or COLGROUP elements can require parsing the remaining document
-	 * after each edit.
+	 * TR or COLGROUP elements, or which elements remain open inside a TEMPLATE,
+	 * can require parsing the remaining document after each edit.
 	 *
 	 * Verification covers tree structure under the HTML fragment parsing
 	 * algorithm for fragments, or full-document parsing for documents.
