@@ -910,7 +910,7 @@ class Generator {
 			return '';
 		}
 		$this->mark_feature( 'table:gap' );
-		switch ( $this->rng->weighted( array( 'whitespace' => 35, 'closer' => 25, 'allowed' => 30, 'form' => 10 ) ) ) {
+		switch ( $this->rng->weighted( array( 'whitespace' => 35, 'closer' => 30, 'allowed' => 33, 'form' => 2 ) ) ) {
 			case 'whitespace':
 				return $this->whitespace();
 			case 'closer':
