@@ -288,7 +288,7 @@ final class WP_CSS_Token_Serializer {
 			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type ) {
 				if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $last ) {
 					// The newline that ends a `\` delim or a bad string is the whitespace.
-					if ( "\n" !== substr( $last_text, -1 ) ) {
+					if ( ! str_ends_with( $last_text, "\n" ) ) {
 						$output .= ' ';
 					}
 					$last             = WP_CSS_Token_Processor::TOKEN_WHITESPACE;
