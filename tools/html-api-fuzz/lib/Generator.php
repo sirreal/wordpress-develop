@@ -10,6 +10,7 @@ class Generator {
 	private $payload_policy;
 	private $features = array();
 	private $compact;
+	private $body_implied = false;
 
 	private $normal_tags = array( 'div', 'p', 'span', 'section', 'article', 'main', 'header', 'footer', 'a', 'b', 'i', 'em', 'strong', 'small', 'mark', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'h1', 'h2', 'h3', 'button', 'form', 'label', 'select', 'option' );
 	private $less_common_tags = array( 'address', 'applet', 'aside', 'big', 'caption', 'center', 'colgroup', 'details', 'dialog', 'dir', 'fieldset', 'figcaption', 'figure', 'font', 'h4', 'h5', 'h6', 'hgroup', 'listing', 'marquee', 'menu', 'nav', 'nobr', 'object', 'optgroup', 'rb', 'rp', 'rt', 'rtc', 'ruby', 's', 'search', 'strike', 'sub', 'summary', 'sup', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'var' );
@@ -249,13 +250,22 @@ class Generator {
 		$attrs   = $this->attrs();
 		$body_at = $this->attrs();
 
+		if ( $this->body_implied && $this->rng->chance( 95 ) ) {
+			// WordPress drops the attributes of a repeated BODY tag. This known failure would hide any other in the input.
+			$body_at = '';
+		}
+
 		if ( $this->rng->chance( 7 ) ) {
 			return $doctype . '<html' . $attrs . '>' . $head . $this->frameset( 2 ) . $this->frameset_trailer() . ( $this->rng->chance( 15 ) ? $body : '' );
 		}
 
 		if ( $this->rng->chance( 20 ) ) {
 			$this->mark_feature( 'after-head' );
-			$head .= $this->rng->choice( array( $this->whitespace(), '<!--x-->', '<head>', '</head>', '</html>', '</br>', '<html>', '</template>' ) );
+			$after = $this->rng->choice( array( $this->whitespace(), '<!--x-->', '<head>', '</head>', '</html>', '</br>', '<html>', '</template>' ) );
+			$head .= $after;
+			if ( in_array( $after, array( '</html>', '</br>' ), true ) && $this->rng->chance( 95 ) ) {
+				$body_at = '';
+			}
 		}
 
 		if ( $this->rng->chance( 20 ) ) {
@@ -354,7 +364,11 @@ class Generator {
 				return $this->comment();
 			case 'closer':
 			default:
-				return '</' . $this->rng->choice( array( 'base', 'br', 'p', 'style', 'template', 'title' ) ) . '>';
+				$closer = $this->rng->choice( array( 'base', 'br', 'p', 'style', 'template', 'title' ) );
+				if ( 'br' === $closer ) {
+					$this->body_implied = true;
+				}
+				return '</' . $closer . '>';
 		}
 	}
 
@@ -370,6 +384,7 @@ class Generator {
 		}
 		if ( $this->rng->chance( 25 ) ) {
 			$this->mark_feature( 'head:noscript-breaker' );
+			$this->body_implied = true;
 			$out .= $this->rng->choice( array( '<head>', '<noscript>', '<html>', '<p>', '</br>', '</p>', 'x', '<title>t</title>' ) );
 		}
 		return '<noscript' . $this->attrs() . '>' . $out . ( $this->rng->chance( 85 ) ? '</noscript>' : '' );
@@ -1041,7 +1056,7 @@ class Generator {
 			? array( 'desc', 'title', 'foreignObject', 'g', 'path', 'script', 'style', 'textarea', 'template', 'clippath', 'LINEARGRADIENT', 'feGaussianBlur', 'textpath', 'math', 'svg', 'mi', 'annotation-xml' )
 			: array( 'mi', 'mo', 'mn', 'ms', 'mtext', 'mglyph', 'malignmark', 'annotation-xml', 'mrow', 'script', 'style', 'svg', 'math', 'title', 'desc' );
 		$attrs = 'svg' === $root
-			? array( ' viewbox="0"', ' VIEWBOX="0"', ' preserveaspectratio=x', ' gradienttransform', ' attributename="a"', ' xlink:href="#"', ' xml:lang=en', ' xmlns="x"', ' xmlns:xlink="x"', ' definitionurl=x' )
+			? array( ' viewbox="0"', ' VIEWBOX="0"', ' preserveaspectratio=x', ' gradienttransform', ' attributename="a"', ' xlink:href="#"', ' xml:lang=en', ' xmlns:xlink="x"', ' definitionurl=x' )
 			: array( ' definitionurl="x"', ' DEFINITIONURL=x', ' xlink:type=simple', ' xml:space=preserve', ' xmlns:xlink=x', ' viewbox=0', ' color=red' );
 
 		$out = '';
