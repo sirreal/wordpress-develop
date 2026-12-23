@@ -397,7 +397,8 @@ Each seed checks, in order, stopping at the first failing class:
    must match a model built from the unedited tokens. Each sequence also runs
    with all getters called after every operation, and with
    `get_updated_html()` called after every operation. The operations depend
-   only on the seed, so replay and minimization run the same ones. The result
+   only on the seed, so replay and minimization run the same ones. A direct
+   input given without `--seed` skips this stage. The result
    includes the operations reduced to the ones that fail. The signature names
    the broken relation and the kinds of edit. See `lib/EditSequence.php`.
 
