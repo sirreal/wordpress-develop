@@ -218,9 +218,10 @@ Seeds are deterministically split between two input stages:
   `worker.php`/`runner.php`): a case from the web platform tests
   tree-construction corpus
   (`tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources`),
-  passed through 1–4 deterministic mutations (byte insert/replace, chunk
-  delete/duplicate, tag-name swap, case toggle, corpus splice). About 5% of
-  these seeds use the case unmutated. The stage, corpus file, line, entry
+  passed through 1–4 deterministic mutations. Most edit whole tokens: insert,
+  duplicate, move, drop, or wrap them, close an open element, swap a tag name,
+  add an attribute, or splice tokens from another case. The rest edit bytes.
+  About 5% of these seeds use the case unmutated. The stage, corpus file, line, entry
   index, and operations are recorded in result metadata, and the mutated
   input itself is in the replay manifest, so replays are standalone. Inputs
   report `inputSource: "corpus-mutated"` and `profile: "corpus-mutated"`.

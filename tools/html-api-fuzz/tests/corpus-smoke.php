@@ -9,6 +9,8 @@ require_once dirname( __DIR__ ) . '/lib/autoload.php';
 
 use HtmlApiFuzz\Corpus;
 use HtmlApiFuzz\Generator;
+use HtmlApiFuzz\Mutator;
+use HtmlApiFuzz\Prng;
 use HtmlApiFuzz\Worker;
 
 $failures = 0;
@@ -82,6 +84,23 @@ try {
 } catch ( \RuntimeException $e ) {
 	corpus_smoke_check( str_contains( $e->getMessage(), $tmp . '/empty' ), 'the exception should name the directory.' );
 }
+
+foreach ( $entries as $entry ) {
+	if ( implode( '', Mutator::tokens( $entry['data'] ) ) !== $entry['data'] ) {
+		corpus_smoke_check( false, "the mutator's tokens should join to the input: {$entry['file']}:{$entry['line']}." );
+	}
+}
+corpus_smoke_check(
+	array( '<!--a>b-->', '<p class=x>', 'c', '</p>', '<', '3' ) === Mutator::tokens( '<!--a>b--><p class=x>c</p><3' ),
+	'the mutator should split tags, comments, and text.'
+);
+
+$operations = array();
+for ( $seed = 0; $seed < 1000; $seed++ ) {
+	$mutation   = Mutator::mutate( '<p>a<b>c</p>', new Prng( $seed ), $entries );
+	$operations = array_merge( $operations, $mutation['operations'] );
+}
+corpus_smoke_check( 16 === count( array_unique( $operations ) ), 'every mutation should apply to an ordinary input.' );
 
 $inputs = array();
 foreach ( array( 'first', 'second' ) as $run ) {
