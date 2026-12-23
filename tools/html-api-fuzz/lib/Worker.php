@@ -273,6 +273,16 @@ class Worker {
 			$result['failureClass'] = 'normalize-invariant-failed';
 		}
 
+		if ( true === ( $result['ok'] ?? false ) ) {
+			$edits                   = EditSequence::check( $input, $seed, $mode, $fragment_context );
+			$result['editSequences'] = $edits;
+			if ( false === $edits['ok'] ) {
+				$result['ok']           = false;
+				$result['status']       = 'failed';
+				$result['failureClass'] = 'edit-sequence-failed';
+			}
+		}
+
 		$oracle_finding = OracleFinding::from_result( $result );
 		if ( null !== $oracle_finding ) {
 			$result['oracleFinding'] = $oracle_finding;
