@@ -185,6 +185,8 @@ final class WP_CSS_Token_Serializer {
 	 * The newline is written whether or not whitespace follows the delim, and
 	 * it reads back as a whitespace token, so whitespace after the delim adds no
 	 * space: `a\` LF `b` and `{\` LF are written `a\` LF `b` and `{\` LF `}`.
+	 * If a later step replaces the newline with a space, the `\` escapes the
+	 * space, and `a\` LF `b` reads as the single identifier `a b`.
 	 *
 	 * > A <hash-token> with the "unrestricted" type flag may not need
 	 * > as much escaping as the same token with the "id" type flag.
