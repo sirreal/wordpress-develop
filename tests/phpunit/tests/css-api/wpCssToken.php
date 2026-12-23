@@ -221,6 +221,39 @@ class Tests_CssApi_WpCssToken extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Tests how the tokenizer distinguishes whitespace and comments from other tokens.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_whitespace_and_comment_types
+	 *
+	 * @covers ::get_type
+	 */
+	public function test_whitespace_and_comment_types( string $css, string $expected ): void {
+		$processor = WP_CSS_Token_Processor::create( $css );
+		$this->assertTrue( $processor->next_token() );
+
+		$this->assertSame( $expected, $processor->get_token()->get_type() );
+	}
+
+	/**
+	 * Data provider for test_whitespace_and_comment_types().
+	 *
+	 * @return array[]
+	 */
+	public static function data_whitespace_and_comment_types(): array {
+		return array(
+			'space'                => array( ' a', WP_CSS_Token_Processor::TOKEN_WHITESPACE ),
+			'newline and tab'      => array( "\n\ta", WP_CSS_Token_Processor::TOKEN_WHITESPACE ),
+			'comment'              => array( '/* a */', WP_CSS_Token_Processor::TOKEN_COMMENT ),
+			'unterminated comment' => array( '/* a', WP_CSS_Token_Processor::TOKEN_COMMENT ),
+			'ident'                => array( 'a', WP_CSS_Token_Processor::TOKEN_IDENT ),
+			'string with a space'  => array( '" "', WP_CSS_Token_Processor::TOKEN_STRING ),
+			'escaped space'        => array( '\\20', WP_CSS_Token_Processor::TOKEN_IDENT ),
+			'delim slash'          => array( '/ *', WP_CSS_Token_Processor::TOKEN_DELIM ),
+		);
+	}
+
+	/**
 	 * Tests that the value of a comment token is the text between its delimiters.
 	 *
 	 * @ticket 65738
