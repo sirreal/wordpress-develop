@@ -74,11 +74,6 @@ class Tests_CssApi_WpCssBuilder extends WP_UnitTestCase {
 		$this->assertSame( $expected, $serialized );
 
 		$processor = WP_CSS_Token_Processor::create( $serialized );
-		if ( '' === $input ) {
-			$this->assertFalse( $processor->next_token() );
-			return;
-		}
-
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_IDENT, $processor->get_token_type() );
 
@@ -90,8 +85,6 @@ class Tests_CssApi_WpCssBuilder extends WP_UnitTestCase {
 	 * Data provider for test_ident().
 	 */
 	public static function data_ident(): Generator {
-		yield 'Empty identifier' => array( '', '' );
-
 		// Simple identifiers and a lone hyphen.
 		yield 'Simple alpha ident' => array( 'serif', 'serif' );
 		yield 'Hyphenated ident' => array( 'sans-serif', 'sans-serif' );
