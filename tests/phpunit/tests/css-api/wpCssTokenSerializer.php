@@ -272,7 +272,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'dimension unit non-ident code point'    => array( '1\\a0 b', '1\\a0 b' ),
 			'string'                                 => array( "'a\"b'", '"a\\22 b"' ),
 			'string unterminated'                    => array( '"abc', '"abc"' ),
-			'bad string'                             => array( "'a\nb", "\"\n b" ),
+			'bad string'                             => array( "'a\nb", "\"\nb" ),
 			'url'                                    => array( 'url( a )', 'url(a)' ),
 			'url empty'                              => array( 'url()', 'url()' ),
 			'url escaped parenthesis'                => array( 'url(a\\29 b)', 'url(a\\29 b)' ),
@@ -340,31 +340,32 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Tests that a final `\` delim is written with its newline when no whitespace token follows it.
+	 * Tests that a final `\` delim or bad string is written with its newline when no whitespace token follows it.
 	 *
 	 * A caller that trims whitespace from the end of a value passes the tokens
-	 * without the whitespace after the `\`.
+	 * without the whitespace after the last token.
 	 *
 	 * @ticket 65738
-	 * @dataProvider data_backslash_delim_without_trailing_whitespace
+	 * @dataProvider data_final_token_without_trailing_whitespace
 	 *
 	 * @covers ::serialize
 	 */
-	public function test_backslash_delim_without_trailing_whitespace( string $css, string $expected ): void {
+	public function test_final_token_without_trailing_whitespace( string $css, string $expected ): void {
 		$tokens = self::tokenize( $css );
 		$this->assertSame( WP_CSS_Token_Processor::TOKEN_WHITESPACE, array_pop( $tokens )->get_type(), 'The input must end in whitespace.' );
 		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( $tokens ) );
 	}
 
 	/**
-	 * Data provider for test_backslash_delim_without_trailing_whitespace().
+	 * Data provider for test_final_token_without_trailing_whitespace().
 	 *
 	 * @return array[]
 	 */
-	public static function data_backslash_delim_without_trailing_whitespace(): array {
+	public static function data_final_token_without_trailing_whitespace(): array {
 		return array(
-			'at the end'               => array( "a\\\n", "a\\\n" ),
-			'in a block closed at end' => array( "{\\\n", "{\\\n}" ),
+			'backslash delim at the end'               => array( "a\\\n", "a\\\n" ),
+			'backslash delim in a block closed at end' => array( "{\\\n", "{\\\n}" ),
+			'bad string in a block closed at end'      => array( "{\"\n", "{\"\n}" ),
 		);
 	}
 
