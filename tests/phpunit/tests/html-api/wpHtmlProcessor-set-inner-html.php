@@ -34,6 +34,12 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 */
 	public static function data_replaces_contents(): array {
 		return array(
+			'Ordinary button'                    => array( '<button>old</button>', 'BUTTON', 'new', '<button>new</button>' ),
+			'Button followed by NOSCRIPT'        => array( '<p>x</p><button>b</button><noscript>n</noscript>', 'P', 'y', '<p>y</p><button>b</button><noscript>n</noscript>' ),
+			'RT closes the current node'         => array( '<ul><li>x</li><li>b</ul>', 'LI', '<rt>x</rt>y', '<ul><li><rt>x</rt>y</li><li>b</ul>' ),
+			'RT crosses a SPAN'                  => array( '<ul><li>x</li><li>b</ul>', 'LI', '<rt><span><option>x</rt>y', '<ul><li><rt><span><option>x</rt>y</li><li>b</ul>' ),
+			'SPAN between RT and DD'             => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<span><rt><option>x</rt>y', '<dl><dd><span><rt><option>x</rt>y</dd><dt>b</dl>' ),
+			'Omitted OPTION end tag'             => array( '<select></select>', 'SELECT', '<optgroup label=g><option>x</optgroup>', '<select><optgroup label=g><option>x</optgroup></select>' ),
 			'Nested elements of the same name'   => array(
 				'<DIV id=one><div>old</div>text</DIV><div>after</div>',
 				'DIV',
@@ -57,7 +63,6 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 				'<table><tr><td><b>first</b><td>second</table>',
 			),
 			'Ignored token closes an SVG'        => array( '<div><svg><head></div>', 'SVG', 'x', '<div><svg>x<head></div>' ),
-			'Leading newline in PRE'             => array( '<pre>old</pre>', 'PRE', "\nX", "<pre>\nX</pre>" ),
 			'Ignored token closes a SELECT'      => array( '<select>x<select>after', 'SELECT', 'y', '<select>y<select>after' ),
 			'Implied table body'                 => array( '<table></table>', 'TABLE', '<tr><td>x</td></tr>', '<table><tr><td>x</td></tr></table>' ),
 		);
@@ -65,13 +70,29 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 
 	/**
 	 * @dataProvider data_rejects_changes_outside_element
+	 * @dataProvider data_rejects_unsupported_elements
+	 * @dataProvider data_rejects_browser_tree_changes
+	 * @dataProvider data_formatting_after_marker
 	 *
 	 * @param string $html        Original HTML.
 	 * @param string $target      Name of the element to update.
 	 * @param string $replacement Proposed contents.
+	 * @param bool   $full        Whether to parse a full document.
 	 */
-	public function test_rejects_changes_outside_element( string $html, string $target, string $replacement ): void {
-		$processor = WP_HTML_Processor::create_fragment( $html );
+	public function test_rejects_inner_html( string $html, string $target, string $replacement = 'new', bool $full = false ): void {
+		$processor = $full ? WP_HTML_Processor::create_full_parser( $html ) : WP_HTML_Processor::create_fragment( $html );
+		$this->assert_rejected_edit( $processor, $target, $replacement );
+	}
+
+	/**
+	 * A rejected edit preserves the input, the current token and the error state.
+	 *
+	 * @param WP_HTML_Processor $processor   Parser to advance to the target.
+	 * @param string            $target      Name of the element to update.
+	 * @param string            $replacement Proposed contents.
+	 */
+	private function assert_rejected_edit( WP_HTML_Processor $processor, string $target, string $replacement ): void {
+		$html = $processor->get_updated_html();
 		$this->assertTrue( $processor->next_tag( $target ) );
 		$breadcrumbs = $processor->get_breadcrumbs();
 
@@ -87,6 +108,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 */
 	public static function data_rejects_changes_outside_element(): array {
 		return array(
+			'BR end tag in template before target'       => array( '<template></br><td><span>x</span></td></template>', 'SPAN', '</td><td>y' ),
+			'Incomplete token after last child'          => array( '<div><p>a</p><i', 'DIV', 'z' ),
+			'Clear formatting outside the open stack'    => array( '<p><nobr><div></nobr></div>', 'DIV', '' ),
 			'Close and reopen at the same depth'         => array( '<div>x</div>', 'DIV', '</div><div>' ),
 			'Close an ancestor'                          => array( '<main><span>x</span></main>', 'SPAN', '</main>' ),
 			'Close the paragraph implicitly'             => array( '<p>x</p>', 'P', '<div>new</div>' ),
@@ -125,7 +149,8 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			'Change the parsed text after the target'    => array( "<p><svg><listing>\nX", 'P', '' ),
 			'CDATA before the target'                    => array( '<svg><desc><![CDATA[x></desc></svg><div>x</div><p>after</p>', 'DIV', 'new' ),
 			'Change the owner of a later input'          => array( '<div>x</div><input>', 'DIV', '<form>' ),
-			'Unsupported reconstruction after target'    => array( '<div><b><span>x</span></div>after', 'SPAN', '<b><b><b>y</b></b></b>' ),
+			'Repeated formatting within a SPAN'          => array( '<div><b><span>x</span></div>after', 'SPAN', '<b><b><b>y</b></b></b>' ),
+			'Unsupported reconstruction after target'    => array( '<div><b><span>x</span></div>after', 'SPAN', 'y' ),
 			'NOSCRIPT in replacement'                    => array( '<div>x</div>', 'DIV', '<noscript><p>y</p></noscript>' ),
 			'NOSCRIPT before the target'                 => array( '<noscript>x</noscript><div>x</div>', 'DIV', 'new' ),
 			'BODY end tag in fragment'                   => array( '<div>x</div>', 'DIV', '</body>' ),
@@ -141,48 +166,59 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @dataProvider data_rejects_document_changes
-	 *
-	 * @param string $html        Original document.
-	 * @param string $replacement Proposed DIV contents.
+	 * @return array[]
 	 */
-	public function test_rejects_document_changes( string $html, string $replacement ): void {
-		$processor = WP_HTML_Processor::create_full_parser( $html );
-		$this->assertTrue( $processor->next_tag( 'DIV' ) );
-		$this->assertFalse( $processor->set_inner_html( $replacement ) );
-		$this->assertSame( $html, $processor->get_updated_html() );
-		$this->assertNull( $processor->get_last_error() );
+	public static function data_formatting_after_marker(): array {
+		return array(
+			'Stale marker after template'     => array( '<em><template></template></em>x', 'TEMPLATE', '<td>' ),
+			'NOSCRIPT after stale marker'     => array( '<a href=1><template></template><noscript><object></noscript><a href=2>z</a>', 'TEMPLATE', '<td>' ),
+			'Marker changes later formatting' => array( '<b><table><tr><td>a</td></tr></table><ul><li><b x><b><b><b>y</b></b></b></li></ul></b><p>z', 'TD', '<object>q' ),
+			'After a cell'                    => array( '<b><table><tr><td>T</td></tr></table><b><b><b></b></b></b><ul><li><b x>T</li></ul></b><p>z', 'TD', '<object>' ),
+			'After a template'                => array( '<b><template>a</template><p><b><b><b>y</b></b></p></b>z', 'TEMPLATE', '<td>q' ),
+		);
 	}
 
 	/**
 	 * @return array[]
 	 */
-	public static function data_rejects_document_changes(): array {
+	public static function data_rejects_browser_tree_changes(): array {
 		return array(
-			'Add attributes to HTML'               => array( '<!doctype html><html><body><div>x</div>', '<html lang=en>' ),
-			'Add attributes to BODY'               => array( '<!doctype html><body><div>x</div>', '<body class=new>' ),
-			'Remove attributes from HTML'          => array( '<!doctype html><html><body><div><html lang=en></div>', 'new' ),
-			'Remove attributes from BODY'          => array( '<!doctype html><body><div><body class=old></div>', 'new' ),
-			'Move a comment outside BODY'          => array( '<!doctype html><body><div>x</div>', '</body><!-- after -->' ),
-			'Allow a frameset to replace the body' => array( '<!doctype html><div>x</div><frameset></frameset>', ' ' ),
-			'Whitespace before frameset'           => array( '<!doctype html><div>x</div><frameset></frameset>', ' a' ),
-			'BODY end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</body><!--c-->' ),
-			'HTML end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</html><!--c-->' ),
-			'Old BODY end tag in template'         => array( '<!doctype html><body><template><div></body><!--c--></div></template>after', 'y' ),
+			'FORM across DIV in a template'          => array( '<template><form>x</form><p>after</p></template>', 'FORM', '<div>x' ),
+			'BR end tag at an integration point'     => array( '<math><mi>x</mi></math>', 'MATH', '<mi></br></mi>' ),
+			'P end tag in foreign content'           => array( '<div>x</div>', 'DIV', '<svg></p>y' ),
+			'BR end tag in foreign content'          => array( '<div>x</div>', 'DIV', '<svg></br>y' ),
+			'replacement character before frameset'  => array( '<!doctype html><div>x</div><frameset></frameset>', 'DIV', "\xef\xbf\xbd", true ),
+			'list item across search'                => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>' ),
+			'end tag across dialog'                  => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y' ),
+			'nested button'                          => array( '<button><button><p></p></button></button>', 'BUTTON', 'x' ),
+			'replacement adds search'                => array( '<ul><li><span>x</span></li></ul>', 'SPAN', '<search><li>new</li></search>' ),
+			'replacement adds dialog'                => array( '<span>x</span>after', 'SPAN', '<dialog>' ),
+			'old replacement character'              => array( '<!doctype html><div>&#0;</div><frameset></frameset>', 'DIV', 'y', true ),
+			'implicit body after template'           => array( '<!doctype html><head><template></template></head><div></div><frameset></frameset>', 'DIV', 'a', true ),
+			'search in end-tag walk'                 => array( '<div><span>x</span>after</div>', 'SPAN', '<search></span>new</search>' ),
+			'dialog in list-item walk'               => array( '<ul><li>x<li>after</ul>', 'LI', '<dialog>y' ),
+			'nested button after implied table body' => array( '<div>x</div><button><button>', 'DIV', '<table><tr></tr></table>' ),
+			'Firefox RT across OPTION in list'       => array( '<ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y' ),
+			'Firefox RT across OPTION in document'   => array( '<!doctype html><body><ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', true ),
+			'Firefox OPTGROUP across OPTION in list' => array( '<ul><li>x</li><li>b</ul>', 'LI', '<optgroup><option>x</optgroup>y' ),
+			'Firefox old RT across OPTION in list'   => array( '<ul><li><rt><option>x</rt>y</li><li>b</ul>', 'LI', 'new' ),
+			// The end-tag cases also cover DD as the parent.
+			'Firefox OPTION end tag'                 => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<option><rt>x</option>y' ),
+			'Firefox OPTGROUP end tag'               => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rt>x</optgroup>y' ),
+			'Firefox RB end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rt>x</rb>y' ),
+			'Firefox RP end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rt>x</rp>y' ),
+			'Firefox RT end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rt><rtc>x</rt>y' ),
+			'Firefox RTC end tag'                    => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rtc><rt>x</rtc>y' ),
+			'Firefox DT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<dt><rt><option>x</rt>y' ),
+			'Firefox LI parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rb><rt>x</rb>y' ),
+			'Firefox OPTGROUP parent'                => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rb><rt>x</rb>y' ),
+			'Firefox OPTION parent'                  => array( '<select><option>a</option><option>b</select>', 'OPTION', '<rb><rt>x</rb>y' ),
+			'Firefox P parent'                       => array( '<p>a</p><p>b</p>', 'P', '<rb><rt>x</rb>y' ),
+			'Firefox RB parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rb><rt>x</rb>y' ),
+			'Firefox RP parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rp><option>x</rp>y' ),
+			'Firefox RT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rt><rt><option>x</rt>y' ),
+			'Firefox RTC parent'                     => array( '<ruby>a<rtc>a</rtc>b</ruby>', 'RTC', '<rp><option>x</rp>y' ),
 		);
-	}
-
-	/**
-	 * @dataProvider data_rejects_unsupported_elements
-	 *
-	 * @param string $html   Original HTML.
-	 * @param string $target Name of the element to update.
-	 */
-	public function test_rejects_unsupported_elements( string $html, string $target ): void {
-		$processor = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $processor->next_tag( $target ) );
-		$this->assertFalse( $processor->set_inner_html( 'new' ) );
-		$this->assertSame( $html, $processor->get_updated_html() );
 	}
 
 	/**
@@ -202,14 +238,44 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider data_rejects_document_changes
+	 *
+	 * @param string $html        Original document.
+	 * @param string $replacement Proposed DIV contents.
+	 */
+	public function test_rejects_document_changes( string $html, string $replacement ): void {
+		$this->assert_rejected_edit( WP_HTML_Processor::create_full_parser( $html ), 'DIV', $replacement );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_rejects_document_changes(): array {
+		return array(
+			'Unsupported adoption after target'    => array( '<!doctype html><div>x</div><a><section></a>', ' ' ),
+			'Unsupported reconstruction in suffix' => array( '<!doctype html><div>x</div><p><b></p><span></span>', ' ' ),
+			'Incomplete token after target'        => array( '<!doctype html><div>x</div><i', ' ' ),
+			'Implied BODY after a head template'   => array( '<!doctype html><head><template></template></head><div>x</div><frameset></frameset>', '' ),
+			'Missing target with scripting'        => array( '<!doctype html><div></div><noscript>y</noscript><frameset></frameset>', ' ' ),
+			'Add attributes to HTML'               => array( '<!doctype html><html><body><div>x</div>', '<html lang=en>' ),
+			'Add attributes to BODY'               => array( '<!doctype html><body><div>x</div>', '<body class=new>' ),
+			'Remove attributes from HTML'          => array( '<!doctype html><html><body><div><html lang=en></div>', 'new' ),
+			'Remove attributes from BODY'          => array( '<!doctype html><body><div><body class=old></div>', 'new' ),
+			'Move a comment outside BODY'          => array( '<!doctype html><body><div>x</div>', '</body><!-- after -->' ),
+			'Allow a frameset to replace the body' => array( '<!doctype html><div>x</div><frameset></frameset>', ' ' ),
+			'Whitespace before frameset'           => array( '<!doctype html><div>x</div><frameset></frameset>', ' a' ),
+			'BODY end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</body><!--c-->' ),
+			'HTML end tag in template'             => array( '<!doctype html><body><template><div>x</div></template>after', '</html><!--c-->' ),
+			'Old BODY end tag in template'         => array( '<!doctype html><body><template><div></body><!--c--></div></template>after', 'y' ),
+		);
+	}
+
+	/**
 	 * BODY end tags do not pop the BODY element from the stack.
 	 */
 	public function test_rejects_body_in_a_document(): void {
-		$html      = '<!doctype html><body>old</body><!-- after -->';
-		$processor = WP_HTML_Processor::create_full_parser( $html );
-		$this->assertTrue( $processor->next_tag( 'BODY' ) );
-		$this->assertFalse( $processor->set_inner_html( 'new' ) );
-		$this->assertSame( $html, $processor->get_updated_html() );
+		$html = '<!doctype html><body>old</body><!-- after -->';
+		$this->assert_rejected_edit( WP_HTML_Processor::create_full_parser( $html ), 'BODY', 'new' );
 	}
 
 	/**
@@ -312,6 +378,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$processor = WP_HTML_Processor::create_fragment( '<pre>old</pre>' );
 		$this->assertTrue( $processor->next_tag( 'PRE' ) );
 		$this->assertTrue( $processor->set_inner_html( "\nX" ) );
+		$this->assertSame( "<pre>\nX</pre>", $processor->get_updated_html() );
+		$this->assertSame( 'PRE', $processor->get_tag() );
+		$this->assertFalse( $processor->is_tag_closer() );
 		$this->assertTrue( $processor->next_token() );
 		$this->assertSame( '', $processor->get_modifiable_text() );
 		$this->assertTrue( $processor->next_token() );
@@ -522,17 +591,21 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( '' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 		$this->assertTrue( $p->set_inner_html( 'new' ) );
+		$this->assertFalse( $p->set_inner_html( '' ) );
 	}
 
 	/**
-	 * A template must stay in the same insertion mode until the target.
+	 * A nested edit must check bytes inserted before the unchanged suffix.
 	 */
-	public function test_rejects_uncertain_template_context(): void {
-		$html = '<template></br><td><span>x</span></td></template>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'SPAN' ) );
-		$this->assertFalse( $p->set_inner_html( '</td><td>y' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
+	public function test_rechecks_frameset_in_inserted_contents(): void {
+		$p = WP_HTML_Processor::create_full_parser( '<!doctype html><body><section>x</section><p>after</p>' );
+		$this->assertTrue( $p->next_tag( 'SECTION' ) );
+		$this->assertTrue( $p->set_inner_html( '<div>x</div><template><frameset></template>' ) );
+		$this->assertTrue( $p->next_tag( 'DIV' ) );
+		$this->assertFalse( $p->set_inner_html( ' ' ) );
+		$this->assertTrue( $p->next_tag( 'P' ) );
+		$this->assertTrue( $p->set_inner_html( ' ' ) );
+		$this->assertSame( '<!doctype html><body><section><div>x</div><template><frameset></template></section><p> </p>', $p->get_updated_html() );
 	}
 
 	/**
@@ -545,33 +618,6 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertFalse( $p->set_inner_html( '<object>' ) );
 		$this->assertSame( $html, $p->get_updated_html() );
 		$this->assertTrue( $p->set_inner_html( '<object></object>' ) );
-	}
-
-	/**
-	 * Parser errors and incomplete tokens do not establish equality.
-	 *
-	 * @dataProvider data_unverified_suffix
-	 *
-	 * @param string $suffix Input following the target.
-	 */
-	public function test_requires_success_when_comparing_through_eof( string $suffix ): void {
-		$html = '<!doctype html><div>x</div>' . $suffix;
-		$p    = WP_HTML_Processor::create_full_parser( $html );
-		$this->assertTrue( $p->next_tag( 'DIV' ) );
-		$this->assertFalse( $p->set_inner_html( ' ' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-		$this->assertNull( $p->get_last_error() );
-	}
-
-	/**
-	 * @return array[]
-	 */
-	public static function data_unverified_suffix(): array {
-		return array(
-			'Adoption'       => array( '<a><section></a>' ),
-			'Reconstruction' => array( '<p><b></p><span></span>' ),
-			'Incomplete'     => array( '<i' ),
-		);
 	}
 
 	/**
@@ -627,161 +673,6 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A marker can remain after the target closes.
-	 */
-	public function test_rejects_stale_marker_after_template(): void {
-		$p = WP_HTML_Processor::create_fragment( '<em><template></template></em>x' );
-		$this->assertTrue( $p->next_tag( 'TEMPLATE' ) );
-		$this->assertFalse( $p->set_inner_html( '<td>' ) );
-		$this->assertNull( $p->get_last_error() );
-	}
-
-	/**
-	 * An incomplete token cannot close an element at the preceding end tag.
-	 */
-	public function test_incomplete_token_after_last_child(): void {
-		$p = WP_HTML_Processor::create_fragment( '<div><p>a</p><i' );
-		$this->assertTrue( $p->next_tag( 'DIV' ) );
-		$this->assertFalse( $p->set_inner_html( 'z' ) );
-		$this->assertSame( '<div><p>a</p><i', $p->get_updated_html() );
-	}
-
-	/**
-	 * A child cannot clear a formatting reference from the prefix.
-	 */
-	public function test_protects_formatting_outside_the_open_stack(): void {
-		$p = WP_HTML_Processor::create_fragment( '<p><nobr><div></nobr></div>' );
-		$this->assertTrue( $p->next_tag( 'DIV' ) );
-		$this->assertFalse( $p->set_inner_html( '' ) );
-		$this->assertSame( '<p><nobr><div></nobr></div>', $p->get_updated_html() );
-	}
-
-	/**
-	 * A marker left in the list can affect formatting after the target.
-	 */
-	public function test_rejects_marker_that_changes_later_formatting(): void {
-		$html = '<b><table><tr><td>a</td></tr></table><ul><li><b x><b><b><b>y</b></b></b></li></ul></b><p>z';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'TD' ) );
-		$this->assertFalse( $p->set_inner_html( '<object>q' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * A template before an implied BODY can affect frameset eligibility.
-	 */
-	public function test_rejects_uncertain_frameset_after_head_template(): void {
-		$html = '<!doctype html><head><template></template></head><div>x</div><frameset></frameset>';
-		$p    = WP_HTML_Processor::create_full_parser( $html );
-		$this->assertTrue( $p->next_tag( 'DIV' ) );
-		$this->assertFalse( $p->set_inner_html( '' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * Later formatting can depend on a marker after a cell or template closes.
-	 *
-	 * @dataProvider data_formatting_after_marker
-	 *
-	 * @param string $html        Input fragment.
-	 * @param string $target      Target tag.
-	 * @param string $replacement Proposed contents.
-	 */
-	public function test_checks_formatting_after_marker( string $html, string $target, string $replacement ): void {
-		$p = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( $target ) );
-		$this->assertFalse( $p->set_inner_html( $replacement ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * @return array[]
-	 */
-	public static function data_formatting_after_marker(): array {
-		return array(
-			'After a cell'     => array( '<b><table><tr><td>T</td></tr></table><b><b><b></b></b></b><ul><li><b x>T</li></ul></b><p>z', 'TD', '<object>' ),
-			'After a template' => array( '<b><template>a</template><p><b><b><b>y</b></b></p></b>z', 'TEMPLATE', '<td>q' ),
-		);
-	}
-
-	/**
-	 * A frameset can remove the target even when both parses agree.
-	 */
-	public function test_rejects_target_missing_with_scripting_enabled(): void {
-		$html = '<!doctype html><div></div><noscript>y</noscript><frameset></frameset>';
-		$p    = WP_HTML_Processor::create_full_parser( $html );
-		$this->assertTrue( $p->next_tag( 'DIV' ) );
-		$this->assertFalse( $p->set_inner_html( ' ' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * Browser tree construction can differ for these HTML elements.
-	 *
-	 * @dataProvider data_rejects_browser_tree_changes
-	 *
-	 * @param string $html Full input document or fragment.
-	 * @param string $tag  Target element name.
-	 * @param string $replacement Proposed contents.
-	 * @param bool   $full Whether the input is a full document.
-	 */
-	public function test_rejects_browser_tree_changes( string $html, string $tag, string $replacement, bool $full ): void {
-		$p = $full ? WP_HTML_Processor::create_full_parser( $html ) : WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( $tag ) );
-		$this->assertFalse( $p->set_inner_html( $replacement ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * @return array[]
-	 */
-	public static function data_rejects_browser_tree_changes(): array {
-		return array(
-			'replacement character before frameset'  => array( '<!doctype html><div>x</div><frameset></frameset>', 'DIV', "\xef\xbf\xbd", true ),
-			'list item across search'                => array( '<ul><li><search>old</search></li></ul>', 'SEARCH', '<li>new</li>', false ),
-			'end tag across dialog'                  => array( '<b><dialog></b><span>x</span>after', 'SPAN', '</dialog>y', false ),
-			'nested button'                          => array( '<button><button><p></p></button></button>', 'BUTTON', 'x', false ),
-			'replacement adds search'                => array( '<ul><li><span>x</span></li></ul>', 'SPAN', '<search><li>new</li></search>', false ),
-			'replacement adds dialog'                => array( '<span>x</span>after', 'SPAN', '<dialog>', false ),
-			'old replacement character'              => array( '<!doctype html><div>&#0;</div><frameset></frameset>', 'DIV', 'y', true ),
-			'implicit body after template'           => array( '<!doctype html><head><template></template></head><div></div><frameset></frameset>', 'DIV', 'a', true ),
-			'search in end-tag walk'                 => array( '<div><span>x</span>after</div>', 'SPAN', '<search></span>new</search>', false ),
-			'dialog in list-item walk'               => array( '<ul><li>x<li>after</ul>', 'LI', '<dialog>y', false ),
-			'nested button after implied table body' => array( '<div>x</div><button><button>', 'DIV', '<table><tr></tr></table>', false ),
-			'Firefox RT across OPTION in list'       => array( '<ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', false ),
-			'Firefox RT across OPTION in document'   => array( '<!doctype html><body><ul><li>x</li><li>b</ul>', 'LI', '<rt><option>x</rt>y', true ),
-			'Firefox OPTGROUP across OPTION in list' => array( '<ul><li>x</li><li>b</ul>', 'LI', '<optgroup><option>x</optgroup>y', false ),
-			'Firefox old RT across OPTION in list'   => array( '<ul><li><rt><option>x</rt>y</li><li>b</ul>', 'LI', 'new', false ),
-			'Firefox OPTION end tag'                 => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<option><rt>x</option>y', false ),
-			'Firefox OPTGROUP end tag'               => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rt>x</optgroup>y', false ),
-			'Firefox RB end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rt>x</rb>y', false ),
-			'Firefox RP end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rt>x</rp>y', false ),
-			'Firefox RT end tag'                     => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rt><rtc>x</rt>y', false ),
-			'Firefox RTC end tag'                    => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rtc><rt>x</rtc>y', false ),
-			'Firefox DT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<dt><rt><option>x</rt>y', false ),
-			'Firefox LI parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rb><rt>x</rb>y', false ),
-			'Firefox OPTGROUP parent'                => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<optgroup><rb><rt>x</rb>y', false ),
-			'Firefox OPTION parent'                  => array( '<select><option>a</option><option>b</select>', 'OPTION', '<rb><rt>x</rb>y', false ),
-			'Firefox P parent'                       => array( '<p>a</p><p>b</p>', 'P', '<rb><rt>x</rb>y', false ),
-			'Firefox RB parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rb><rb><rt>x</rb>y', false ),
-			'Firefox RP parent'                      => array( '<dl><dd>a</dd><dt>b</dl>', 'DD', '<rp><rp><option>x</rp>y', false ),
-			'Firefox RT parent'                      => array( '<ul><li>a</li><li>b</ul>', 'LI', '<rt><rt><option>x</rt>y', false ),
-			'Firefox RTC parent'                     => array( '<ruby>a<rtc>a</rtc>b</ruby>', 'RTC', '<rp><option>x</rp>y', false ),
-		);
-	}
-
-	/**
-	 * Deep nesting can place a child outside its target in browsers.
-	 */
-	public function test_rejects_deep_target(): void {
-		$html = str_repeat( '<div>', 511 ) . '<p>x</p>' . str_repeat( '</div>', 511 ) . '<span>after</span>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'P' ) );
-		$this->assertFalse( $p->set_inner_html( '<i>y</i>' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
 	 * WebKit stops pushing elements after 512 open elements.
 	 *
 	 * @dataProvider data_inner_html_deep_contents
@@ -790,6 +681,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	 * @param bool   $full      Whether to parse a full document.
 	 * @param bool   $old_depth Whether the original contents are deep.
 	 * @param bool   $expected  Whether the edit is verifiable.
+	 * @param string $inner     Text or comment at the deepest level.
 	 */
 	public function test_inner_html_deep_contents( int $inside, bool $full, bool $old_depth, bool $expected, string $inner = 'y' ): void {
 		$outer       = str_repeat( '<div>', 497 );
@@ -827,53 +719,48 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A deep prefix can affect an edit after that prefix.
+	 * An element or comment beyond the depth limit can change the ancestors of a later target.
+	 *
+	 * @dataProvider data_deep_prefix
+	 *
+	 * @param int    $depth Number of nested DIV elements.
+	 * @param string $inner Text or comment at the deepest level.
 	 */
-	public function test_rejects_deep_prefix(): void {
-		$html = '<span><div>' . str_repeat( '<div>', 520 ) . 'x' . str_repeat( '</div>', 520 ) . '<em>x</em>after</div></span>tail';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'EM' ) );
-		$this->assertFalse( $p->set_inner_html( '</span>y' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
+	public function test_rejects_deep_prefix( int $depth, string $inner ): void {
+		$html = '<span><div>' . str_repeat( '<div>', $depth ) . $inner . str_repeat( '</div>', $depth ) . '<em>x</em>after</div></span>tail';
+		$this->assert_rejected_edit( WP_HTML_Processor::create_fragment( $html ), 'EM', '</span>y' );
 	}
 
 	/**
-	 * A deep comment before the target can affect later containment.
+	 * @return array[]
 	 */
-	public function test_rejects_deep_comment_in_prefix(): void {
-		$html = '<span><div>' . str_repeat( '<div>', 509 ) . '<!--c-->' . str_repeat( '</div>', 509 ) . '<em id=t>x</em>after</div></span>tail';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'EM' ) );
-		$this->assertFalse( $p->set_inner_html( '</span>y' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
+	public static function data_deep_prefix(): array {
+		return array(
+			'Deep element' => array( 520, 'x' ),
+			'Deep comment' => array( 509, '<!--c-->' ),
+		);
 	}
 
 	/**
-	 * An intervening SPAN keeps the RT end tag within the target.
+	 * Verification can reject a crossed end tag without stopping ordinary traversal.
 	 */
-	public function test_accepts_rt_end_tag_across_span(): void {
-		$html = '<ul><li>x</li><li>b</ul>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'LI' ) );
-		$this->assertTrue( $p->set_inner_html( '<rt><span><option>x</rt>y' ) );
-	}
-
-	/**
-	 * An RT end tag that closes the current node leaves its parent open.
-	 */
-	public function test_accepts_rt_end_tag_on_current_node(): void {
-		$p = WP_HTML_Processor::create_fragment( '<ul><li>x</li><li>b</ul>' );
-		$this->assertTrue( $p->next_tag( 'LI' ) );
-		$this->assertTrue( $p->set_inner_html( '<rt>x</rt>y' ) );
-	}
-
-	/**
-	 * An omitted OPTION end tag may precede an OPTGROUP end tag.
-	 */
-	public function test_accepts_omitted_option_end_tag(): void {
-		$p = WP_HTML_Processor::create_fragment( '<select></select>' );
-		$this->assertTrue( $p->next_tag( 'SELECT' ) );
-		$this->assertTrue( $p->set_inner_html( '<optgroup label=g><option>x</optgroup>' ) );
+	public function test_crossed_end_tag_does_not_stop_traversal(): void {
+		$p = WP_HTML_Processor::create_fragment( '<dl><dd><option><rt>x</option>y</dl>' );
+		$this->assertTrue( $p->next_tag( 'DD' ) );
+		$this->assertFalse( $p->set_inner_html( 'new' ) );
+		$this->assertTrue( $p->next_tag( 'OPTION' ) );
+		$this->assertTrue(
+			$p->next_tag(
+				array(
+					'tag_name'    => 'OPTION',
+					'tag_closers' => 'visit',
+				)
+			)
+		);
+		$this->assertTrue( $p->is_tag_closer() );
+		$this->assertTrue( $p->next_token() );
+		$this->assertSame( 'y', $p->get_modifiable_text() );
+		$this->assertNull( $p->get_last_error() );
 	}
 
 	/**
@@ -966,27 +853,6 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A following NOSCRIPT can conceal an active formatting marker.
-	 */
-	public function test_rejects_noscript_after_leftover_marker(): void {
-		$html = '<a href=1><template></template><noscript><object></noscript><a href=2>z</a>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'TEMPLATE' ) );
-		$this->assertFalse( $p->set_inner_html( '<td>' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * Ordinary BUTTON contents can change within the same element.
-	 */
-	public function test_replaces_button_contents(): void {
-		$p = WP_HTML_Processor::create_fragment( '<button>old</button>' );
-		$this->assertTrue( $p->next_tag( 'BUTTON' ) );
-		$this->assertTrue( $p->set_inner_html( 'new' ) );
-		$this->assertSame( '<button>new</button>', $p->get_updated_html() );
-	}
-
-	/**
 	 * The second adjacent BUTTON is uncertain in Chromium and WebKit.
 	 */
 	public function test_rejects_second_adjacent_button(): void {
@@ -997,31 +863,9 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A later BUTTON can nest in a fragment after the edit.
+	 * An earlier refusal must not change how the parser checks nested BUTTON elements in the suffix.
 	 */
-	public function test_rejects_nested_button_in_suffix(): void {
-		$html = '<button><span><p></p></span><button>z</button></button>after';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'SPAN' ) );
-		$this->assertFalse( $p->set_inner_html( 'x' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * An ordinary later BUTTON does not require unrelated suffix checks.
-	 */
-	public function test_replaces_contents_before_button_and_noscript(): void {
-		$html = '<p>x</p><button>b</button><noscript>n</noscript>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'P' ) );
-		$this->assertTrue( $p->set_inner_html( 'y' ) );
-		$this->assertSame( '<p>y</p><button>b</button><noscript>n</noscript>', $p->get_updated_html() );
-	}
-
-	/**
-	 * A prior edit cannot bypass nested BUTTON verification.
-	 */
-	public function test_rejects_nested_button_after_cached_edit(): void {
+	public function test_rejects_nested_button_in_suffix_after_refusal(): void {
 		$html = '<div>x</div><button><span><p></p></span><button>z</button></button>after';
 		$p    = WP_HTML_Processor::create_fragment( $html );
 		$this->assertTrue( $p->next_tag( 'DIV' ) );
@@ -1029,31 +873,7 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 		$this->assertTrue( $p->next_tag( 'SPAN' ) );
 		$this->assertFalse( $p->set_inner_html( 'x' ) );
 
-		$fresh = WP_HTML_Processor::create_fragment( $p->get_updated_html() );
-		$this->assertTrue( $fresh->next_tag( 'SPAN' ) );
-		$this->assertFalse( $fresh->set_inner_html( 'x' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * Chromium handles a FORM end tag differently inside TEMPLATE.
-	 */
-	public function test_rejects_form_end_across_special_element_in_template(): void {
-		$html = '<template><form>x</form><p>after</p></template>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'FORM' ) );
-		$this->assertFalse( $p->set_inner_html( '<div>x' ) );
-		$this->assertSame( $html, $p->get_updated_html() );
-	}
-
-	/**
-	 * Firefox handles end tags differently at foreign integration points.
-	 */
-	public function test_rejects_end_tag_at_foreign_integration_point(): void {
-		$html = '<math><mi>x</mi></math>';
-		$p    = WP_HTML_Processor::create_fragment( $html );
-		$this->assertTrue( $p->next_tag( 'MATH' ) );
-		$this->assertFalse( $p->set_inner_html( '<mi></br></mi>' ) );
+		$this->assert_rejected_edit( WP_HTML_Processor::create_fragment( $html ), 'SPAN', 'x' );
 		$this->assertSame( $html, $p->get_updated_html() );
 	}
 
@@ -1065,9 +885,11 @@ class Tests_HtmlApi_WpHtmlProcessor_SetInnerHtml extends WP_UnitTestCase {
 			497 => true,
 			498 => false,
 		) as $outer_count => $expected ) {
-			$p = WP_HTML_Processor::create_fragment( str_repeat( '<div>', $outer_count ) . '<p>x</p>' . str_repeat( '</div>', $outer_count ) );
+			$html = str_repeat( '<div>', $outer_count ) . '<p>x</p>' . str_repeat( '</div>', $outer_count ) . '<span>after</span>';
+			$p    = WP_HTML_Processor::create_fragment( $html );
 			$this->assertTrue( $p->next_tag( 'P' ) );
 			$this->assertSame( $expected, $p->set_inner_html( '<i>y</i>' ) );
+			$this->assertSame( $expected ? str_replace( 'x', '<i>y</i>', $html ) : $html, $p->get_updated_html() );
 		}
 	}
 }

@@ -167,6 +167,25 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	const MAX_BOOKMARKS = 10_000;
 
 	/**
+	 * Elements closed by the HTML algorithm for generating implied end tags.
+	 *
+	 * @since 7.3.0
+	 * @var string[]
+	 */
+	private const ELEMENTS_WITH_IMPLIED_END_TAGS = array(
+		'DD',
+		'DT',
+		'LI',
+		'OPTGROUP',
+		'OPTION',
+		'P',
+		'RB',
+		'RP',
+		'RT',
+		'RTC',
+	);
+
+	/**
 	 * Holds the working state of the parser, including the stack of
 	 * open elements and the stack of active formatting elements.
 	 *
@@ -279,21 +298,36 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 */
 	private $checking_inner_html = false;
 
-	/** Whether this verifier rejects nested BUTTON elements in a fragment suffix. */
+	/**
+	 * Whether to check for nested BUTTON elements in the suffix of a fragment.
+	 *
+	 * @since 7.3.0
+	 * @var bool
+	 */
 	private $checking_button_suffix = false;
 
 	/**
-	 * Caller bookmarks held while verifying an inner HTML edit, or null during ordinary traversal.
+	 * Bookmarks held by the live parser in addition to those held by the verifier, or null during ordinary traversal.
 	 *
 	 * @since 7.3.0
 	 * @var int|null
 	 */
 	private $verification_bookmark_reserve = null;
 
-	/** Highest bookmark count this parser reached. */
+	/**
+	 * Highest bookmark count reached while verifying an edit.
+	 *
+	 * @since 7.3.0
+	 * @var int
+	 */
 	private $bookmark_peak = 0;
 
-	/** Upper bound on the bookmark count of a fresh parse of the verified document from the cached opener on. */
+	/**
+	 * Upper bound on bookmarks needed to parse from the cached opener to the end.
+	 *
+	 * @since 7.3.0
+	 * @var int
+	 */
 	private $verified_peak = 0;
 
 	/**
@@ -303,6 +337,14 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @var WP_HTML_Processor|null
 	 */
 	private $verified_opener = null;
+
+	/**
+	 * Start of the unchanged suffix known to contain no FRAMESET start tag prefix.
+	 *
+	 * @since 7.3.0
+	 * @var int|null
+	 */
+	private $frameset_free_from = null;
 
 	/**
 	 * Whether the document at the verified opener parsed to completion.
@@ -3610,18 +3652,17 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 		}
 
-		$crossed_implied_end = $this->checking_inner_html && $node !== $this->state->stack_of_open_elements->current_node() && in_array( $token_name, array( 'OPTION', 'OPTGROUP', 'RB', 'RP', 'RT', 'RTC' ), true );
+		$crossed_implied_end = (
+			$this->checking_inner_html &&
+			$node !== $this->state->stack_of_open_elements->current_node() &&
+			in_array( $token_name, array( 'OPTION', 'OPTGROUP', 'RB', 'RP', 'RT', 'RTC' ), true )
+		);
 		$this->generate_implied_end_tags( $token_name );
 		if ( $crossed_implied_end && $node === $this->state->stack_of_open_elements->current_node() ) {
-			// Firefox can close an implied-end ancestor when this end tag crosses another implied-end element.
-			foreach ( $this->state->stack_of_open_elements->walk_up( $node ) as $parent ) {
-				if ( '#' === $parent->node_name[0] ) {
-					continue;
-				}
-				if ( 'html' === $parent->namespace && in_array( $parent->node_name, array( 'DD', 'DT', 'LI', 'OPTGROUP', 'OPTION', 'P', 'RB', 'RP', 'RT', 'RTC' ), true ) ) {
-					$this->bail( 'Cannot verify an implied end tag across another implied-end element.' );
-				}
-				break;
+			// Firefox can also close the parent when the end tag crosses an element with an implied end tag.
+			$parent = $this->state->stack_of_open_elements->walk_up( $node )->current();
+			if ( null !== $parent && 'html' === $parent->namespace && in_array( $parent->node_name, self::ELEMENTS_WITH_IMPLIED_END_TAGS, true ) ) {
+				$this->bail( 'Cannot verify an implied end tag across another implied-end element.' );
 			}
 		}
 		if ( $node !== $this->state->stack_of_open_elements->current_node() ) {
@@ -5353,16 +5394,19 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return string Name of created bookmark.
 	 */
 	private function bookmark_token() {
-		if ( null !== $this->verification_bookmark_reserve && count( $this->bookmarks ) + $this->verification_bookmark_reserve >= self::MAX_BOOKMARKS ) {
-			$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
-			throw new Exception( 'could not allocate bookmark' );
+		if ( null !== $this->verification_bookmark_reserve ) {
+			$count = count( $this->bookmarks ) + 1;
+			if ( $count + $this->verification_bookmark_reserve > self::MAX_BOOKMARKS ) {
+				$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
+				throw new Exception( 'could not allocate bookmark' );
+			}
+			$this->bookmark_peak = max( $this->bookmark_peak, $count );
 		}
 		if ( ! parent::set_bookmark( (string) ++$this->bookmark_counter ) ) {
 			$this->last_error = self::ERROR_EXCEEDED_MAX_BOOKMARKS;
 			throw new Exception( 'could not allocate bookmark' );
 		}
 
-		$this->bookmark_peak = max( $this->bookmark_peak, count( $this->bookmarks ) );
 		return "{$this->bookmark_counter}";
 	}
 
@@ -5616,10 +5660,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 *
 	 * Forward edits reuse a verified prefix and can skip an unchanged suffix.
 	 * A backward edit or an intervening attribute or text change requires
-	 * a fresh parse. Each edit can copy the whole document, so a series
-	 * of edits can take quadratic time. Changing the number of implied TBODY,
-	 * TR or COLGROUP elements, or which elements remain open inside a TEMPLATE,
-	 * can require parsing the remaining document after each edit.
+	 * a fresh parse. When possible, edit attributes in a separate pass.
+	 * Each edit can copy the whole document, so a series of edits can take
+	 * quadratic time. Changing the number of implied TBODY, TR or COLGROUP
+	 * elements, or which elements remain open inside a TEMPLATE, can require
+	 * parsing the remaining document after each edit.
 	 *
 	 * Verification covers tree structure under the HTML fragment parsing
 	 * algorithm for fragments, or full-document parsing for documents.
@@ -5726,7 +5771,12 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			}
 
 			// Both interiors must contain ordinary text if a later FRAMESET can replace BODY.
-			if ( null === $this->context_node && false !== stripos( substr( $document, $end ), '<frameset' ) ) {
+			$has_later_frameset = (
+				null === $this->context_node &&
+				( null === $parser->frameset_free_from || $end < $parser->frameset_free_from ) &&
+				false !== strripos( $document, '<frameset', $end )
+			);
+			if ( $has_later_frameset ) {
 				$old_contents = substr( $document, $start, $end - $start );
 				if (
 					! preg_match( '/^[A-Za-z0-9][^<&]*$/D', $old_contents ) ||
@@ -5742,6 +5792,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 			$after->verification_bookmark_reserve = $reserved_bookmarks;
 			if (
 				$start + strlen( $html ) !== $after->advance_to_element_end( $opener ) ||
+				( $has_later_frameset && ( $before->state->frameset_ok || $after->state->frameset_ok ) ) ||
 				! $before->has_same_remaining_tree( $after, $end, $this->verified_to_end && $this->verified_peak + $reserved_bookmarks <= self::MAX_BOOKMARKS )
 			) {
 				return false;
@@ -5749,7 +5800,10 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 			$this->verified_peak = max( $this->verified_to_end ? $this->verified_peak : 0, $before->bookmark_peak, $after->bookmark_peak );
 			parent::apply_inner_html_update( $updated, $start, $end );
-			$parser->html          = $updated;
+			$parser->html = $updated;
+			if ( null === $this->context_node ) {
+				$parser->frameset_free_from = $has_later_frameset ? null : $start + strlen( $html );
+			}
 			$this->verified_to_end = true;
 			return true;
 		} finally {
@@ -6029,14 +6083,6 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return bool Whether both parsers produce the same tree from this point on.
 	 */
 	private function has_same_remaining_tree( WP_HTML_Processor $other, int $end, bool $verified ): bool {
-		// A later FRAMESET can replace the body, removing the target in either document.
-		if ( null === $this->context_node && ( $this->state->frameset_ok || $other->state->frameset_ok ) ) {
-			$last_frameset = strripos( $this->html, '<frameset' );
-			if ( false !== $last_frameset && $last_frameset >= $end ) {
-				return false;
-			}
-		}
-
 		$this->checking_button_suffix  = true;
 		$other->checking_button_suffix = true;
 		$delta                         = strlen( $other->html ) - strlen( $this->html );
@@ -6545,24 +6591,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @param string|null $except_for_this_element Perform as if this element doesn't exist in the stack of open elements.
 	 */
 	private function generate_implied_end_tags( ?string $except_for_this_element = null ): void {
-		$elements_with_implied_end_tags = array(
-			'DD',
-			'DT',
-			'LI',
-			'OPTGROUP',
-			'OPTION',
-			'P',
-			'RB',
-			'RP',
-			'RT',
-			'RTC',
-		);
-
 		$no_exclusions = ! isset( $except_for_this_element );
 
 		while (
 			( $no_exclusions || ! $this->state->stack_of_open_elements->current_node_is( $except_for_this_element ) ) &&
-			in_array( $this->state->stack_of_open_elements->current_node()->node_name, $elements_with_implied_end_tags, true )
+			in_array( $this->state->stack_of_open_elements->current_node()->node_name, self::ELEMENTS_WITH_IMPLIED_END_TAGS, true )
 		) {
 			$this->state->stack_of_open_elements->pop();
 		}
