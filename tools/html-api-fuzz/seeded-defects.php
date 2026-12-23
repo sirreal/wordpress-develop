@@ -233,6 +233,11 @@ printf(
 	array_sum( array_column( $merged['outcomes'], 'length' ) ) / count( $merged['outcomes'] )
 );
 
+if ( 2 * $compared < count( $merged['outcomes'] ) ) {
+	fwrite( STDERR, "Fewer than half of the seeds were compared with the oracle, so the count of caught defects would mean nothing.\n" );
+	exit( 1 );
+}
+
 seeded_defects_run( array_keys( $defects ), $jobs, $arguments, $output_dir );
 
 $rows = array();

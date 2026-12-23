@@ -21,6 +21,10 @@ class CachedOracleRenderer extends OracleRenderer {
 		return array( 'kind' => 'cached' );
 	}
 
+	public function unsupported_syntax( string $html ): ?string {
+		return $this->oracle->unsupported_syntax( $html );
+	}
+
 	public function render( string $html, string $mode, array $limits = array(), string $fragment_context = 'body' ): array {
 		$key = sha1( "{$mode}|{$fragment_context}|{$html}", true );
 		if ( ! isset( $this->results[ $key ] ) ) {
