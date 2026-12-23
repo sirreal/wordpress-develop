@@ -154,11 +154,7 @@ class WP_CSS_Builder {
 	 * Letters, digits, `-`, `_` and the non-ASCII ident code points are
 	 * written as they are. All other code points are hex-escaped.
 	 *
-	 * The tokenizer reads every code point above U+007F as an identifier code
-	 * point, as browsers do. CSS Syntax allows fewer, so the others are escaped
-	 * and the output reads the same under both rules.
-	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
 	 *
 	 * @since 7.3.0
 	 * @access private
@@ -215,15 +211,16 @@ class WP_CSS_Builder {
 	/**
 	 * Reports whether a code point above U+007F is a non-ASCII ident code point.
 	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
 	 *
 	 * @since 7.3.0
+	 * @access private
 	 * @ignore
 	 *
 	 * @param int $code_point Code point above U+007F.
 	 * @return bool Whether the code point may appear unescaped in an identifier.
 	 */
-	private static function is_non_ascii_ident_code_point( int $code_point ): bool {
+	public static function is_non_ascii_ident_code_point( int $code_point ): bool {
 		return (
 			0xB7 === $code_point ||
 			( $code_point >= 0xC0 && $code_point <= 0xD6 ) ||
