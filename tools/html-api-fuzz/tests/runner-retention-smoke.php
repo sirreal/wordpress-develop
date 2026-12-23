@@ -65,6 +65,7 @@ $db->close();
  * 2. The failure path, deterministically: --fail-unsupported turns the many
  * unsupported fragment contexts into failures with repeating signatures, so
  * a cap of 1 must prune repeats while archiving their replay documents.
+ * Input repair would remove the unsupported tokens, so it is off.
  */
 $cap          = 1;
 $fail_run_dir = $work_dir . '/fail-run';
@@ -81,6 +82,8 @@ $proc         = \HtmlApiFuzz\run_php_process(
 		'10',
 		'--max-input-bytes',
 		'512',
+		'--repair-percent',
+		'0',
 		'--fail-unsupported',
 		'--max-keep-per-signature',
 		(string) $cap,
