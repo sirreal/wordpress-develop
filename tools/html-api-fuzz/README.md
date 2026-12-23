@@ -102,6 +102,14 @@ and identical `(seed,input_sha1)` rows, exact recorded pins, one persistent
 Chrome browser PID, and no oracle/worker infrastructure failures across the
 three result stores.
 
+Give some lanes html5ever, which reports bugs that Lexbor shares with
+WordPress. Inputs with processing instructions count as `oracle-unsupported`
+there, because html5ever 0.39.0 predates them:
+
+```sh
+php tools/html-api-fuzz/launcher.php --lanes 8 --html5ever-lanes 2 --max-input-bytes 4096
+```
+
 Run indefinitely:
 
 ```sh

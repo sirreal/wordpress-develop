@@ -116,6 +116,19 @@ class OracleRenderer {
 		return $this->kind;
 	}
 
+	/**
+	 * Names syntax in the input that the oracle's version of the HTML standard lacks.
+	 *
+	 * @return string|null Reason to skip the comparison, or null to compare.
+	 */
+	public function unsupported_syntax( string $html ): ?string {
+		// html5ever 0.39.0 parses a processing instruction as a bogus comment.
+		if ( self::KIND_HTML5EVER_SOURCE === $this->kind && 1 === preg_match( '/<\?[A-Za-z_]/', $html ) ) {
+			return 'html5ever 0.39.0 does not support processing instructions.';
+		}
+		return null;
+	}
+
 	public function assert_replay_compatible( array $expected ): void {
 		$current = $this->metadata();
 		foreach ( array( 'kind', 'lexborCommit', 'html5everVersion', 'html5everChecksum', 'markup5everRcdomVersion', 'markup5everRcdomChecksum', 'rustToolchain', 'pinnedChromeVersion' ) as $key ) {

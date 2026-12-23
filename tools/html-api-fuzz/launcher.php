@@ -3,7 +3,7 @@
 require_once __DIR__ . '/lib/autoload.php';
 
 function html_api_fuzz_launcher_usage(): void {
-	echo "Usage: php tools/html-api-fuzz/launcher.php [--lanes N] [--output-dir DIR] [--duration-seconds N] [--max-seeds N] [--payload-policy POLICY] [--max-input-bytes N] [--repair-percent N] [--dom-oracle ORACLE] [oracle options] [--max-keep-per-signature N] [--keep-all-artifacts] [--watcher] [--triage-oracle-findings]\n";
+	echo "Usage: php tools/html-api-fuzz/launcher.php [--lanes N] [--output-dir DIR] [--duration-seconds N] [--max-seeds N] [--payload-policy POLICY] [--max-input-bytes N] [--repair-percent N] [--html5ever-lanes N] [--dom-oracle ORACLE] [oracle options] [--max-keep-per-signature N] [--keep-all-artifacts] [--watcher] [--triage-oracle-findings]\n";
 	echo "Create OUTPUT_DIR/STOP (see stop.php) to stop all lanes gracefully: each finishes its current batch and exits.\n";
 	echo "--max-keep-per-signature is applied per lane; a signature seen in every lane keeps up to N x lanes exemplar directories.\n";
 	echo "--triage-oracle-findings passes oracle findings to the watcher/minimizer when --watcher is used.\n";
@@ -153,6 +153,20 @@ if ( true !== ( $oracle_metadata['available'] ?? false ) ) {
 	throw new RuntimeException( 'Selected oracle is unavailable: ' . ( $oracle_metadata['error'] ?? $oracle_metadata['versionError'] ?? 'unknown error' ) );
 }
 $oracle_worker_args   = $oracle_renderer->worker_args();
+$html5ever_lanes      = \HtmlApiFuzz\option_int( $options, 'html5ever-lanes', 0 );
+if ( $html5ever_lanes < 0 || $html5ever_lanes > $lanes ) {
+	throw new InvalidArgumentException( 'Expected --html5ever-lanes to be between 0 and the number of lanes.' );
+}
+$html5ever_metadata    = null;
+$html5ever_worker_args = array();
+if ( $html5ever_lanes > 0 ) {
+	$html5ever_renderer = \HtmlApiFuzz\OracleRenderer::from_options( array_merge( $options, array( 'dom-oracle' => \HtmlApiFuzz\OracleRenderer::KIND_HTML5EVER_SOURCE ) ) );
+	$html5ever_metadata = $html5ever_renderer->metadata();
+	if ( true !== ( $html5ever_metadata['available'] ?? false ) ) {
+		throw new RuntimeException( 'The html5ever oracle is unavailable: ' . ( $html5ever_metadata['error'] ?? $html5ever_metadata['versionError'] ?? 'unknown error' ) );
+	}
+	$html5ever_worker_args = $html5ever_renderer->worker_args();
+}
 $watcher_result       = $run_watcher
 	? array(
 		'status'     => 'pending',
@@ -181,6 +195,8 @@ $state = array(
 	'repairPercent' => $repair_percent,
 	'git'           => $git_metadata,
 	'oracle'        => $oracle_metadata,
+	'html5everLanes' => $html5ever_lanes,
+	'html5everOracle' => $html5ever_metadata,
 	'status'        => 'lanes-running',
 	'finished'      => false,
 	'campaignFinished' => false,
@@ -241,7 +257,9 @@ for ( $i = 0; $i < $lanes; ++$i ) {
 		'--stop-file',
 		$output_dir . '/STOP',
 	);
-	foreach ( $oracle_worker_args as $arg ) {
+	// The last lanes use html5ever, so that a bug the main oracle shares with WordPress is still reported.
+	$uses_html5ever = $i >= $lanes - $html5ever_lanes;
+	foreach ( $uses_html5ever ? $html5ever_worker_args : $oracle_worker_args as $arg ) {
 		$command[] = $arg;
 	}
 
@@ -273,7 +291,7 @@ for ( $i = 0; $i < $lanes; ++$i ) {
 		'outputDir' => $lane_dir,
 		'logPath'   => $lane_dir . '/runner.stdout.log',
 	);
-	\HtmlApiFuzz\append_ndjson( $events_path, array( 'at' => gmdate( 'c' ), 'kind' => 'lane-start', 'lane' => $i, 'outputDir' => $lane_dir, 'oracle' => $oracle_metadata ) );
+	\HtmlApiFuzz\append_ndjson( $events_path, array( 'at' => gmdate( 'c' ), 'kind' => 'lane-start', 'lane' => $i, 'outputDir' => $lane_dir, 'oracle' => $uses_html5ever ? $html5ever_metadata : $oracle_metadata ) );
 }
 \HtmlApiFuzz\write_json_file( $state_path, $state );
 

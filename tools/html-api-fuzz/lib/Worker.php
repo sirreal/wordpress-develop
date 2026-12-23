@@ -185,8 +185,18 @@ class Worker {
 
 		if ( $comparable || $force_primary_oracle ) {
 			try {
-				$result['oracleExecuted'] = true;
-				$dom_result = $oracle_renderer->render( $input, $mode, $limits, $fragment_context );
+				$unsupported_syntax = $oracle_renderer->unsupported_syntax( $input );
+				if ( null === $unsupported_syntax ) {
+					$result['oracleExecuted'] = true;
+					$dom_result = $oracle_renderer->render( $input, $mode, $limits, $fragment_context );
+				} else {
+					$dom_result = array(
+						'status'       => TreeRenderer::STATUS_UNSUPPORTED,
+						'error'        => $unsupported_syntax,
+						'failureClass' => 'oracle-unsupported',
+						'oracle'       => $oracle_metadata,
+					);
+				}
 			} catch ( \Throwable $e ) {
 				$dom_result = array(
 					'status'       => TreeRenderer::STATUS_ERROR,
