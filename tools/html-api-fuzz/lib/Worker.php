@@ -50,25 +50,14 @@ class Worker {
 			self::validate_mode_metadata( $mode );
 			self::validate_payload_policy_metadata( $payload_policy );
 		} elseif ( self::seed_selects_corpus_stage( $seed, option_int( $options, 'corpus-mutate-percent', 20 ) ) ) {
-			$corpus = self::corpus_mutated_input( $seed, $mode, $max_input_bytes );
-			if ( null === $corpus ) {
-				// Corpus unavailable: fall back to the generator.
-				$generated            = Generator::generate( $seed, $profile ?? 'auto', $mode ?? 'auto', $payload_policy ?? 'auto', $max_input_bytes, $fragment_context_option );
-				$input                = $generated['input'];
-				$profile              = $generated['profile'];
-				$mode                 = $generated['mode'];
-				$payload_policy       = $generated['payloadPolicy'];
-				$fragment_context     = $generated['fragmentContext'];
-				$generator_parameters = $generated['parameters'];
-			} else {
-				$input                = $corpus['input'];
-				$profile              = 'corpus-mutated';
-				$mode                 = $corpus['mode'];
-				$payload_policy       = null;
-				$fragment_context     = $fragment_context_option ?? 'body';
-				$generator_parameters = $corpus['parameters'];
-				$input_source         = 'corpus-mutated';
-			}
+			$corpus               = self::corpus_mutated_input( $seed, $mode, $max_input_bytes );
+			$input                = $corpus['input'];
+			$profile              = 'corpus-mutated';
+			$mode                 = $corpus['mode'];
+			$payload_policy       = null;
+			$fragment_context     = $fragment_context_option ?? 'body';
+			$generator_parameters = $corpus['parameters'];
+			$input_source         = 'corpus-mutated';
 		} else {
 			$generated            = Generator::generate( $seed, $profile ?? 'auto', $mode ?? 'auto', $payload_policy ?? 'auto', $max_input_bytes, $fragment_context_option );
 			$input                = $generated['input'];
@@ -316,41 +305,55 @@ class Worker {
 	}
 
 	/**
-	 * Builds a deterministic mutated input from the html5lib corpus.
+	 * Builds a deterministic mutated input from the web platform tests corpus.
 	 */
-	private static function corpus_mutated_input( int $seed, ?string $mode, ?int $max_input_bytes ): ?array {
+	private static function corpus_mutated_input( int $seed, ?string $mode, ?int $max_input_bytes ): array {
 		$entries = Corpus::entries();
-		if ( array() === $entries ) {
-			return null;
-		}
+		$rng     = new Prng( 'corpus:' . $seed );
+		$index   = $rng->int( 0, count( $entries ) - 1 );
+		$entry   = $entries[ $index ];
+		$prefix  = Corpus::prefix_for_context( $entry['context'] );
 
-		$rng   = new Prng( 'corpus:' . $seed );
-		$index = $rng->int( 0, count( $entries ) - 1 );
-		$entry = $entries[ $index ];
+		/*
+		 * PHPUnit compares the trees of the original cases but does not check
+		 * the edit, seek, and normalize invariants on them, and skips every
+		 * context other than BODY.
+		 */
+		$mutation = $rng->chance( 5 )
+			? array(
+				'input'      => $entry['data'],
+				'operations' => array(),
+			)
+			: Mutator::mutate( $entry['data'], $rng, $entries );
 
-		$mutation = Mutator::mutate( $entry['data'], $rng, $entries );
-		$input    = $mutation['input'];
+		$input     = $prefix . $mutation['input'];
 		$truncated = false;
 		if ( null !== $max_input_bytes && $max_input_bytes > 0 && strlen( $input ) > $max_input_bytes ) {
 			$input     = substr( $input, 0, $max_input_bytes );
 			$truncated = true;
 		}
 
-		$resolved_mode = ( null === $mode || 'auto' === $mode )
-			? $rng->weighted( array( Generator::MODE_FRAGMENT_BODY => 60, Generator::MODE_FULL_DOCUMENT => 40 ) )
-			: $mode;
+		$resolved_mode = $mode;
+		if ( null === $mode || 'auto' === $mode ) {
+			$resolved_mode = Corpus::mode_for_context( $entry['context'] );
+			if ( $rng->chance( 15 ) ) {
+				$resolved_mode = Generator::MODE_FULL_DOCUMENT === $resolved_mode ? Generator::MODE_FRAGMENT_BODY : Generator::MODE_FULL_DOCUMENT;
+			}
+		}
 
 		return array(
 			'input'      => $input,
 			'mode'       => $resolved_mode,
 			'parameters' => array(
-				'seed'        => $seed,
-				'stage'       => 'corpus-mutated',
-				'corpusFile'  => $entry['file'],
-				'corpusIndex' => $index,
-				'operations'  => $mutation['operations'],
-				'truncated'   => $truncated,
-				'byteLength'  => strlen( $input ),
+				'seed'          => $seed,
+				'stage'         => 'corpus-mutated',
+				'corpusFile'    => $entry['file'],
+				'corpusLine'    => $entry['line'],
+				'corpusIndex'   => $index,
+				'corpusContext' => $entry['context'],
+				'operations'    => $mutation['operations'],
+				'truncated'     => $truncated,
+				'byteLength'    => strlen( $input ),
 			),
 		);
 	}

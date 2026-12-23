@@ -90,6 +90,10 @@ if ( null !== $fragment_context && 'body' !== $fragment_context && \HtmlApiFuzz\
 	throw new InvalidArgumentException( 'Non-body fragment context requires explicit fragment-body mode.' );
 }
 html_api_fuzz_runner_validate_runtime_options( $seed_stride, $max_seeds, $duration_seconds, $timeout_ms, $max_input_bytes, $max_tokens, $max_nodes, $max_keep_per_signature );
+if ( $corpus_percent > 0 ) {
+	// Throws when the corpus is missing, before any seed runs without it.
+	\HtmlApiFuzz\Corpus::entries();
+}
 
 if ( is_file( $stop_file ) ) {
 	// A leftover stop request must not silently turn this run into a 0-seed
