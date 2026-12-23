@@ -1,7 +1,7 @@
 <?php
 namespace CssDeclarationFuzz;
 
-/** Client for lexbor/harness, which tokenizes CSS with Lexbor. */
+/** Client for lexbor/harness, which reads CSS with Lexbor. */
 class LexborHarness {
 	private const TIMEOUT_SECONDS = 5;
 
@@ -59,17 +59,8 @@ class LexborHarness {
 	 *         Null when the harness exited or timed out on this input.
 	 */
 	public static function tokenize( string $css ): ?array {
-		self::start();
-		$request = pack( 'V', strlen( $css ) ) . $css;
-		if ( strlen( $request ) !== @fwrite( self::$pipes[0], $request ) ) {
-			self::stop();
-			return null;
-		}
-
-		$size     = self::read( 4 );
-		$response = null === $size ? null : self::read( unpack( 'V', $size )[1] );
+		$response = self::request( 'T', $css );
 		if ( null === $response ) {
-			self::stop();
 			return null;
 		}
 
@@ -97,6 +88,54 @@ class LexborHarness {
 			);
 		}
 		return $tokens;
+	}
+
+	/**
+	 * Reads a declaration list.
+	 *
+	 * Text that is not a declaration has an empty name range.
+	 *
+	 * @return array<int,array{nameStart:int,nameEnd:int,valueStart:int,valueEnd:int,important:bool}>|null
+	 *         Null when the harness exited or timed out on this input.
+	 */
+	public static function declarations( string $css ): ?array {
+		$response = self::request( 'D', $css );
+		if ( null === $response ) {
+			return null;
+		}
+
+		$declarations = array();
+		foreach ( explode( "\n", $response ) as $line ) {
+			if ( '' === $line ) {
+				continue;
+			}
+			$fields         = array_map( 'intval', explode( "\t", $line ) );
+			$declarations[] = array(
+				'nameStart'  => $fields[0],
+				'nameEnd'    => $fields[1],
+				'valueStart' => $fields[2],
+				'valueEnd'   => $fields[3],
+				'important'  => 1 === $fields[4],
+			);
+		}
+		return $declarations;
+	}
+
+	/** Sends one request and gets its response, or null when the harness exited or timed out. */
+	private static function request( string $kind, string $css ): ?string {
+		self::start();
+		$request = $kind . pack( 'V', strlen( $css ) ) . $css;
+		if ( strlen( $request ) !== @fwrite( self::$pipes[0], $request ) ) {
+			self::stop();
+			return null;
+		}
+
+		$size     = self::read( 4 );
+		$response = null === $size ? null : self::read( unpack( 'V', $size )[1] );
+		if ( null === $response ) {
+			self::stop();
+		}
+		return $response;
 	}
 
 	private static function start(): void {

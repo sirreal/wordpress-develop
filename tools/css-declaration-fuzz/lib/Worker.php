@@ -67,6 +67,13 @@ class Worker {
 			}
 		);
 
+		$guard(
+			'lexbor-declarations',
+			static function () use ( $style, $check, &$operations ): void {
+				LexborDeclarationOracle::compare( $style, $check, $operations );
+			}
+		);
+
 		if ( ! empty( $snapshot ) ) {
 			$guard(
 				'filtered-traversal',

@@ -1,5 +1,23 @@
 # CSS declaration-list fuzzer findings
 
+## Declarations compared with Lexbor
+
+Date: 2026-12-23
+
+Comparing declarations with Lexbor `fe15d889ca` found one WordPress defect: seed
+1204022184 has a value of two `{}` blocks, which the style attribute processor
+read and CSS drops. The fix is #143, merged here. No other check reported the
+seed.
+
+With the fix, seeds 1410000001, 1420000001, 1430000001 and 1440000001, 40,000
+from each, finished with no failures or crashes: 421,596 declarations matched and
+7,141 were dropped by `is_dropped()`. A harness built with the address and
+undefined behavior sanitizers read 20,000 styles without a report.
+
+Three faults injected into copies of the processor were each reported within
+5,000 seeds: a missed `!important`, a value range that includes `!important`, and
+a semicolon that ends a declaration inside a block.
+
 ## Tokenizer and serializer update
 
 Date: 2026-12-18

@@ -22,9 +22,10 @@ heads (sirreal/wordpress-develop PRs):
 | `css-api/comment-token` | #126 | `b07eb64790` |
 | `css-api/function-case-tests` | #133 | `2c92c67582` |
 | `css-api/tokenizer-corpus-140` | #124 | `70bcf14cac` |
+| `css-api/style-two-blocks` | #143 | `7c1bd44efd` |
 
 Every path outside `tools/css-declaration-fuzz/` matches a clean merge of those
-six heads. `state.json` records the branch and SHA of each run.
+seven heads. `state.json` records the branch and SHA of each run.
 
 ## Inputs
 
@@ -86,15 +87,17 @@ Every case, on the generated style:
 
 - `lexbor-*`: Lexbor reads the same tokens as `WP_CSS_Token_Processor` from the
   generated style, the serializer output and every builder output. See below.
+- `lexbor-declarations-*`, `declarations-*`: Lexbor reads the same declarations
+  from the generated style as `WP_HTML_Style_Attribute_Processor`. See below.
 
 The oracle compares tokens, declaration names, priorities and serialized values,
-not property-specific value semantics. Only tokenizing has an independent
-oracle. The declaration traversal and mutation checks compare the style
-attribute processor with the generated model and with itself.
+not property-specific value semantics. Tokenizing and declaration traversal have
+an independent oracle. The mutation checks compare the style attribute processor
+with the generated model and with itself.
 
 ## Lexbor oracle
 
-`lexbor/harness.c` tokenizes CSS with [Lexbor](https://github.com/lexbor/lexbor).
+`lexbor/harness.c` reads CSS with [Lexbor](https://github.com/lexbor/lexbor).
 Every tool here requires it. Build it from the current tip of Lexbor's `master`:
 
 ```sh
@@ -106,6 +109,8 @@ commit changed. The runner resolves the binary once and passes it to every
 worker, so a rebuild does not affect a run in progress. `state.json` records the
 Lexbor commit. The runner exits before it creates any output when the harness is
 missing.
+
+### Tokens
 
 The comparison covers token type, byte offset, byte length, decoded value, unit,
 numeric value (to a relative 1e-12), number sign and the integer or number flag.
@@ -127,6 +132,31 @@ For the first and last, the input is compared again with those characters
 replaced by permitted ones of the same byte length. WordPress must read the same
 token boundaries before and after. If the tokenizer adopts the draft's rule,
 that check fails, and `replace_excluded_characters()` is no longer needed.
+
+### Declarations
+
+The comparison covers each declaration's name, priority and value range, on the
+generated style only. Lexbor's declaration parser misreads four kinds of input,
+so it reads an equivalent style with the same byte offsets:
+
+| input | Lexbor | equivalent style |
+|---|---|---|
+| a comment before `:`, or around `!important` | drops the declaration or its priority | spaces |
+| whitespace or an escape in the priority, such as `! important` | misses the priority | whitespace before the `!`, no escape |
+| `!important` in a block left open | makes the declaration important | `&important` |
+| an at-rule that ends in a `{}` block | skips to the next `;` | `;` in place of the block |
+
+WordPress must read the same declarations from both styles
+(`declarations-equivalent-style-mismatch`). The characters in the first and last
+rows of the token table are replaced too, and only names may change
+(`declarations-replaced-characters-mismatch`).
+
+Lexbor leaves some rules to the grammar of each property: bad strings and URLs,
+closers that match no open block, a `!` outside the priority, and a `{}` block
+that is not the whole value. `LexborDeclarationOracle::is_dropped()` applies them
+to Lexbor's declarations and is the oracle for them. `lexborDeclarations.dropped`
+counts the declarations it removes. A difference is
+`lexbor-declarations-mismatch`.
 
 ## Usage
 

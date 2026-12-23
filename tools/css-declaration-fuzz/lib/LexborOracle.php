@@ -168,7 +168,7 @@ class LexborOracle {
 	 *
 	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
 	 */
-	private static function replace_excluded_characters( string $css ): string {
+	public static function replace_excluded_characters( string $css ): string {
 		return preg_replace_callback(
 			'/[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]/',
 			static function ( array $matches ): string {
@@ -200,7 +200,7 @@ class LexborOracle {
 	 * The invalid bytes decode to U+FFFD, which can start an identifier after
 	 * a hyphen. Lexbor does not start one there.
 	 */
-	private static function replace_invalid_after_hyphen( string $css ): string {
+	public static function replace_invalid_after_hyphen( string $css ): string {
 		$letters = array( 1 => 'z', 2 => "\u{E9}", 3 => "\u{4E2D}" );
 		for ( $at = strpos( $css, '-' ); false !== $at; $at = strpos( $css, '-', $at + 1 ) ) {
 			$next           = $at + 1;

@@ -148,6 +148,47 @@ foreach (
 	css_declaration_fuzz_check( array( "lexbor-style-{$kind}-mismatch" ) === $failures, "Lexbor comparison detects a {$kind} difference: " . implode( ', ', $failures ) );
 }
 
+css_declaration_fuzz_check(
+	array(
+		array( 'nameStart' => 1, 'nameEnd' => 2, 'valueStart' => 4, 'valueEnd' => 5, 'important' => true ),
+		array( 'nameStart' => 0, 'nameEnd' => 0, 'valueStart' => 17, 'valueEnd' => 20, 'important' => false ),
+	) === \CssDeclarationFuzz\LexborHarness::declarations( ' a: b !important;x y;' ),
+	'Lexbor reports declaration ranges, priorities and other text'
+);
+css_declaration_fuzz_check(
+	'a     : f(b &important)  !important   ' === \CssDeclarationFuzz\LexborDeclarationOracle::equivalent_style( 'a/*;*/: f(b !important) ! \\69mportant ' ),
+	'equivalent style has no comments or unusual priorities'
+);
+css_declaration_fuzz_check(
+	'@x (    ;) [       ; y: {z}; {w}' === \CssDeclarationFuzz\LexborDeclarationOracle::equivalent_style( '@x (    ;) [       ; y: {z}; {w}' ),
+	'equivalent style keeps blocks that do not end an at-rule'
+);
+css_declaration_fuzz_check(
+	'@x (a)       ; y: {z}' === \CssDeclarationFuzz\LexborDeclarationOracle::equivalent_style( '@x (a) {b;{c}} y: {z}' ),
+	'equivalent style ends an at-rule block with a semicolon'
+);
+foreach (
+	array(
+		'',
+		'a/**/:b/**/;/**/c/**/ : /**/d/**/ !/**/important/**/',
+		'a: b ! important; c: d !\\69 mportant; e: !important; f:; --g:',
+		'a: f(b !important; c: d',
+		'a: b !important !important; c: d !important e; f: g ! h',
+		'a: {b}; c: {d}{e}; f: {g} h; i: j {k}; --l: {m}{n} o',
+		'a: b); c: [d}; e: "f' . "\n" . '; g: url(h i); j: k',
+		'@x y; a: b; @z {c: d} e: f; {}; g: h',
+		'c\\6f lor: \\5/**/; --\\54 one: x',
+		"\u{A7}a: \u{A7}; b: -\x80 \u{D7}",
+		'a: url(',
+		'a: "b\\',
+	) as $css
+) {
+	$check      = $collect( $failures );
+	$operations = array();
+	\CssDeclarationFuzz\LexborDeclarationOracle::compare( $css, $check, $operations );
+	css_declaration_fuzz_check( empty( $failures ), 'Lexbor declarations of ' . \CssDeclarationFuzz\printable_bytes( $css ) . ': ' . implode( ', ', $failures ) );
+}
+
 for ( $seed = 1; $seed <= 50; $seed++ ) {
 	$check      = $collect( $failures );
 	$operations = array();
