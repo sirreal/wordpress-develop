@@ -397,6 +397,18 @@ Each seed checks, in order, stopping at the first failing class:
    PHP native errors or throwables. Full documents use
    `create_full_parser()->serialize()`; non-body fragment contexts use
    `create_fragment(<context>)->serialize()`.
+7. **Edit sequences** (`edit-sequence-failed`), when everything above passes
+   or the input is unsupported: four short sequences of attribute, class and
+   text edits, moves, bookmarks, seeks and `get_updated_html()` calls run on
+   the input with the Tag Processor, and with the HTML Processor when it
+   supports the input. Every return value, every read and the re-parsed result
+   must match a model built from the unedited tokens. Each sequence also runs
+   with all getters called after every operation, and with
+   `get_updated_html()` called after every operation. The operations depend
+   only on the seed, so replay and minimization run the same ones. A direct
+   input given without `--seed` skips this stage. The result
+   includes the operations reduced to the ones that fail. The signature names
+   the broken relation and the kinds of edit. See `lib/EditSequence.php`.
 
 ### Invariant oracle notes
 

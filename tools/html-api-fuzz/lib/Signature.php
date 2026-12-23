@@ -46,6 +46,12 @@ class Signature {
 			$facts['treePath']      = $diff['path'] ?? null;
 			$facts['wordpressNorm'] = $diff['wordpressNorm'] ?? null;
 			$facts['domNorm']       = $diff['domNorm'] ?? null;
+		} elseif ( 'edit-sequence-failed' === $failure_class ) {
+			$cause               = $result['editSequences']['failure']['cause'] ?? array();
+			$facts['invariant']  = $cause['relation'] ?? 'unknown';
+			$facts['operations'] = $cause['operations'] ?? null;
+			// The same edit defect appears in fragments and in documents.
+			unset( $facts['mode'] );
 		} elseif ( 'breadcrumb-mismatch' === $failure_class ) {
 			$breadcrumbs = $result['wordpress']['breadcrumbs'] ?? array();
 			$divergence  = $breadcrumbs['divergenceDepth'] ?? null;

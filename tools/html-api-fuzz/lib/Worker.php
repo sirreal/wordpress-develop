@@ -105,7 +105,9 @@ class Worker {
 			$limits,
 			$fail_unsupported,
 			$oracle_renderer,
-			$force_primary_oracle
+			$force_primary_oracle,
+			// A direct input without a seed has no edit sequences of its own.
+			! $has_direct_input || null !== option_string( $options, 'seed', null )
 		);
 		$result['paths'] = array(
 			'outputDir'  => $output_dir,
@@ -134,7 +136,7 @@ class Worker {
 		return $result;
 	}
 
-	public static function evaluate_input( string $input, int $seed, string $profile, string $mode, ?string $payload_policy, string $fragment_context, ?array $generator_parameters, string $input_source, array $limits, bool $fail_unsupported, OracleRenderer $oracle_renderer, bool $force_primary_oracle = false ): array {
+	public static function evaluate_input( string $input, int $seed, string $profile, string $mode, ?string $payload_policy, string $fragment_context, ?array $generator_parameters, string $input_source, array $limits, bool $fail_unsupported, OracleRenderer $oracle_renderer, bool $force_primary_oracle = false, bool $check_edits = true ): array {
 		$oracle_metadata = $oracle_renderer->metadata();
 		$tag_result      = TagInvariants::check( $input, $limits, $mode, $fragment_context );
 		$wp_result       = TreeRenderer::render_wordpress( $input, $mode, $limits, $fragment_context );
@@ -286,6 +288,16 @@ class Worker {
 		$oracle_finding = OracleFinding::from_result( $result );
 		if ( null !== $oracle_finding ) {
 			$result['oracleFinding'] = $oracle_finding;
+		}
+
+		if ( $check_edits && true === ( $result['ok'] ?? false ) ) {
+			$edits                   = EditSequence::check( $input, $seed, $mode, $fragment_context );
+			$result['editSequences'] = $edits;
+			if ( false === $edits['ok'] ) {
+				$result['ok']           = false;
+				$result['status']       = 'failed';
+				$result['failureClass'] = 'edit-sequence-failed';
+			}
 		}
 
 		$signature = Signature::from_result( $result );
