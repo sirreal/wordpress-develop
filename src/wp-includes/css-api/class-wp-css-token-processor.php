@@ -166,6 +166,8 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token_Processor::TOKEN_NUMBER
+	 * @see WP_CSS_Token_Processor::TOKEN_DIMENSION
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-number
 	 */
 	public const FLAG_NUMBER_INTEGER = 'integer';
@@ -175,6 +177,8 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token_Processor::TOKEN_NUMBER
+	 * @see WP_CSS_Token_Processor::TOKEN_DIMENSION
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-number
 	 */
 	public const FLAG_NUMBER_NUMBER = 'number';
