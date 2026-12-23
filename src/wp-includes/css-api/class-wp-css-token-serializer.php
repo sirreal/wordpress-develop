@@ -26,8 +26,9 @@ final class WP_CSS_Token_Serializer {
 	/**
 	 * Token pairs that must be written with a comment between them.
 	 *
-	 * Keys are the first token and values list the second; a delim token is
-	 * named by its value, every other token by its type.
+	 * Keys are the first token and values list the second; an ASCII delim token
+	 * is named by its value, every other token by its type. A non-ASCII delim
+	 * token is looked up as an ident.
 	 *
 	 * @see WP_CSS_Token_Serializer::serialize()
 	 *
@@ -230,6 +231,11 @@ final class WP_CSS_Token_Serializer {
 	 * Comments are not preserved, so an empty CSS comment is written between
 	 * the tokens of a marked pair when no whitespace is between them.
 	 *
+	 * A non-ASCII delim is separated as if it were an ident, so the delim `×`
+	 * and the ident `a` have a comment between them. CSS Syntax does not allow
+	 * `×` in an identifier, but browsers accept every non-ASCII code point there
+	 * and would read `×a` as one ident.
+	 *
 	 * The table compares token types in pairs, so it misses two sequences that
 	 * the tokenizer reads as a CDO or CDC token: `<`, `!` and a token that
 	 * starts with `--`, which spell `<!--`, and an ident `--` followed by `>`,
@@ -300,8 +306,12 @@ final class WP_CSS_Token_Serializer {
 				continue;
 			}
 
-			$key  = WP_CSS_Token_Processor::TOKEN_DELIM === $type ? $token->get_value() : $type;
+			$key  = $type;
 			$text = self::serialize_token( $token );
+			if ( WP_CSS_Token_Processor::TOKEN_DELIM === $type ) {
+				// Browsers read a non-ASCII delim as part of an ident.
+				$key = $text[0] >= "\x80" ? WP_CSS_Token_Processor::TOKEN_IDENT : $token->get_value();
+			}
 
 			if (
 				( null !== $last && isset( self::MARKED_PAIRS[ $last ] ) && in_array( $key, self::MARKED_PAIRS[ $last ], true ) ) ||
