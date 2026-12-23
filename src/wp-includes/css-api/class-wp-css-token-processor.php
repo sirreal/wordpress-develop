@@ -39,11 +39,11 @@
  *
  * ### No EOF token
  *
- * The CSS algorithm for consuming a token ends the stream at EOF.
+ * CSS Syntax §5.3 defines the EOF token.
  *
- * > EOF
- * >
- * > Return an `<EOF-token>`.
+ * > An `<eof-token>` is a conceptual token,
+ * > not actually produced by the tokenizer,
+ * > used to indicate that the token stream has been exhausted.
  *
  * This processor signals the end of the input or range by returning
  * `false` from next_token(). It never exposes an EOF token.
