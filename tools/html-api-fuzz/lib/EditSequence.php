@@ -69,6 +69,21 @@ class EditSequence {
 		$ops = array( self::move( $rng ) );
 		$integer_keys = 0 === $sequence;
 
+		if ( $rng->chance( 30 ) ) {
+			// Edit between two bookmarks, so that the edits move the second one.
+			$ops[] = array( 'bookmark', 'm' );
+			$ops[] = self::move( $rng );
+			$ops[] = array( 'bookmark', 'n' );
+			$ops[] = array( 'seek', 'm' );
+			self::edits( $ops, $rng, $rng->int( 1, 2 ), $integer_keys );
+			$ops[] = array( 'seek', 'n' );
+			self::edits( $ops, $rng, $rng->int( 0, 2 ), $integer_keys );
+			if ( $rng->chance( 30 ) ) {
+				$ops[] = array( 'seek', 'm' );
+			}
+			return $ops;
+		}
+
 		if ( $rng->chance( 45 ) ) {
 			// Return to a bookmark after edits on both sides of it.
 			$bookmark = $rng->choice( array( 'm', '0' ) );
@@ -128,7 +143,7 @@ class EditSequence {
 					$ops[] = array( 'add-class', $class );
 					break;
 				case 'remove-class':
-					$ops[] = array( 'remove-class', $rng->chance( 50 ) ? $rng->int( 0, 2 ) : $class );
+					$ops[] = array( 'remove-class', $rng->chance( 50 ) ? $rng->int( 0, 5 ) : $class );
 					break;
 				case 'text':
 					$ops[] = array( 'text', $rng->choice( self::TEXTS ) );
@@ -280,8 +295,12 @@ class EditSequence {
 		$failure['engine'] = $engine;
 		$relation          = self::relation( $failure, $engine );
 
-		foreach ( array( 'numeric-name', 'numeric-class' ) as $trait ) {
-			if ( in_array( $trait, $failure['traits'], true ) || ( 'numeric-name' === $trait && 'integer-array-key' === $relation ) ) {
+		$integer_keys = array(
+			'numeric-name'  => 'integer-attribute-name',
+			'numeric-class' => 'integer-class-name',
+		);
+		foreach ( $integer_keys as $trait => $field ) {
+			if ( $field === $failure['field'] || in_array( $trait, $failure['traits'], true ) ) {
 				return $failure + array( 'cause' => array( 'relation' => 'integer-array-key', 'operations' => $trait ) );
 			}
 		}
@@ -317,6 +336,7 @@ class EditSequence {
 			'class-names'                     => 'class-names',
 			'self-closing'                    => 'self-closing',
 			'integer-attribute-name'          => 'integer-array-key',
+			'integer-class-name'              => 'integer-array-key',
 		);
 		return $groups[ $failure['field'] ] ?? ( 'return-value' === $failure['check'] && 'seek' !== $failure['field'] && self::ENGINE_TAG === $engine ? 'return-value' : 'token-stream' );
 	}
@@ -422,6 +442,11 @@ class EditSequence {
 			$want_classes = self::class_names( $want['n:class'] ?? null, $expected['quirks'] );
 			$have_classes = self::class_names( $have['n:class'] ?? null, $expected['quirks'] );
 			if ( $want_classes !== $have_classes ) {
+				foreach ( array_merge( array_diff( $want_classes, $have_classes ), array_diff( $have_classes, $want_classes ) ) as $class ) {
+					if ( 1 === preg_match( '/^(?:0|[1-9][0-9]*)$/D', $class ) ) {
+						return array( 'integer-class-name', $want_classes, $have_classes );
+					}
+				}
 				return array( 'class-names', $want_classes, $have_classes );
 			}
 			unset( $want['n:class'], $have['n:class'] );
@@ -545,6 +570,10 @@ class EditSequence {
 					$token = $on_token ? $model[ $at ] : null;
 					$names = null === $token ? array() : self::class_names( $token['attributes']['n:class'] ?? null, $token['quirks'] );
 					$class = is_int( $op[1] ) ? (string) ( $names[ $op[1] % max( 1, count( $names ) ) ] ?? 'c' ) : $op[1];
+					if ( is_int( $op[1] ) && $op[1] > 2 ) {
+						// Only quirks mode treats the uppercase name as the same class.
+						$class = strtoupper( $class );
+					}
 
 					$expected = $editable;
 					$returned = 'add-class' === $op[0] ? $processor->add_class( $class ) : $processor->remove_class( $class );
