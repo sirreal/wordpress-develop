@@ -229,13 +229,15 @@ input for the same fuzzer version, corpus and WordPress parser.
 
 ### Input Repair
 
-The oracle comparison needs a complete WordPress tree, so one unsupported token
-excludes the whole input from it. By default 85% of seeds from both stages are
-repaired: WordPress parses the input, and the token it reports as unsupported is
-removed until none remains. After 12 removals, or at the first unsupported token
-for 30% of the repaired seeds, the input is cut before that token instead. The
-other 15% of seeds keep their unsupported markup, which tests the unsupported
-path. Markup is no longer removed once WordPress supports it.
+The oracle comparison needs a complete WordPress tree, so one unsupported token,
+or an incomplete token at the end such as an unclosed `<title>`, excludes the
+whole input from it. By default 85% of seeds from both stages are repaired:
+WordPress parses the input, and the token it stops at is removed until it reaches
+the end. An incomplete token loses only its `<`, which makes it text. After 12
+removals, or at the first stop for 30% of the repaired seeds, the input is cut
+before the token instead. The other 15% of seeds keep their input, which tests
+the unsupported and incomplete paths. Markup is no longer removed once WordPress
+supports it.
 
 `--repair-percent N` on `worker.php`, `runner.php` and `launcher.php` sets the
 share; `0` turns repair off. `generator.repair` in result metadata records the

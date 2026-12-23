@@ -2,20 +2,21 @@
 namespace HtmlApiFuzz;
 
 /**
- * Makes an input parseable when it contains tokens WordPress does not support.
+ * Makes an input parseable when WordPress stops before the end of it.
  *
  * The oracle comparison needs a complete WordPress tree, so one unsupported
- * token excludes the whole input from it.
+ * token, or an incomplete token at the end, excludes the whole input from it.
  */
 class InputRepair {
 	const DEFAULT_PERCENT = 85;
 	const MAX_REMOVALS    = 12;
+	const INCOMPLETE      = 'Incomplete token at the end of the input.';
 
 	/**
-	 * Removes unsupported tokens, or cuts the input before one.
+	 * Removes the tokens WordPress stops at, or cuts the input before one.
 	 *
 	 * The seed selects the strategy. `$percent` is the share of seeds that are
-	 * eligible for repair; the others keep their unsupported markup.
+	 * eligible for repair; the others keep their input.
 	 *
 	 * @return array{input: string, repair: array{strategy: string, status: string, removed: int, cut: bool, originalLength: int, reasons: string[]}}
 	 */
@@ -39,11 +40,10 @@ class InputRepair {
 
 		$removals = 'remove' === $repair['strategy'] ? self::MAX_REMOVALS : 0;
 		$repaired = $input;
-		while ( null !== ( $unsupported = self::first_unsupported_token( $repaired, $mode, $fragment_context ) ) ) {
-			$repair['reasons'][ $unsupported->getMessage() ] = true;
+		while ( null !== ( $stop = self::first_stop( $repaired, $mode, $fragment_context ) ) ) {
+			list( $at, $length, $reason ) = $stop;
+			$repair['reasons'][ $reason ] = true;
 
-			$at     = $unsupported->token_at;
-			$length = strlen( $unsupported->token );
 			if ( $repair['removed'] < $removals && $length > 0 ) {
 				$repaired = substr( $repaired, 0, $at ) . substr( $repaired, $at + $length );
 				++$repair['removed'];
@@ -69,7 +69,12 @@ class InputRepair {
 		return array( 'input' => $repaired, 'repair' => $repair );
 	}
 
-	private static function first_unsupported_token( string $input, string $mode, string $fragment_context ): ?\WP_HTML_Unsupported_Exception {
+	/**
+	 * Finds where WordPress stops before the end of the input.
+	 *
+	 * @return array{int, int, string}|null Byte offset, bytes to remove and reason.
+	 */
+	private static function first_stop( string $input, string $mode, string $fragment_context ): ?array {
 		$processor = Generator::MODE_FULL_DOCUMENT === $mode
 			? \WP_HTML_Processor::create_full_parser( $input )
 			: \WP_HTML_Processor::create_fragment( $input, '<' . $fragment_context . '>' );
@@ -81,8 +86,18 @@ class InputRepair {
 			continue;
 		}
 
-		return \WP_HTML_Processor::ERROR_UNSUPPORTED === $processor->get_last_error()
-			? $processor->get_unsupported_exception()
-			: null;
+		if ( \WP_HTML_Processor::ERROR_UNSUPPORTED === $processor->get_last_error() ) {
+			$unsupported = $processor->get_unsupported_exception();
+			return array( $unsupported->token_at, strlen( $unsupported->token ), $unsupported->getMessage() );
+		}
+
+		if ( $processor->paused_at_incomplete_token() ) {
+			// The public API does not report the offset of an incomplete token.
+			$at = ( new \ReflectionProperty( \WP_HTML_Tag_Processor::class, 'bytes_already_parsed' ) )->getValue( $processor );
+			// Removing only "<" turns the token into text, so the rest is parsed as markup.
+			return array( $at, '<' === ( $input[ $at ] ?? '' ) ? 1 : 0, self::INCOMPLETE );
+		}
+
+		return null;
 	}
 }

@@ -56,6 +56,22 @@ for ( $seed = 1; $seed <= 50; $seed++ ) {
 	html_api_fuzz_repair_assert( $many === InputRepair::repair( $many, $seed, Generator::MODE_FRAGMENT_BODY, 'body', 0 )['input'], 'zero percent should turn repair off.' );
 }
 
+// An unclosed RCDATA element, a comment and a tag that end with the input.
+$incomplete = array(
+	'<p>a<title>b<em>c</em>' => array( '<p>a', '<p>atitle>b<em>c</em>' ),
+	'<p>a<!--b'              => array( '<p>a', '<p>a!--b' ),
+	'<p>a<em b="c'           => array( '<p>a', '<p>aem b="c' ),
+);
+foreach ( $incomplete as $html => $expected ) {
+	$outputs = array();
+	for ( $seed = 1; $seed <= 50; $seed++ ) {
+		$result                      = InputRepair::repair( $html, $seed, Generator::MODE_FRAGMENT_BODY, 'body', 100 );
+		$outputs[ $result['input'] ] = $result['repair']['reasons'];
+	}
+	ksort( $outputs );
+	html_api_fuzz_repair_assert( array_fill_keys( $expected, array( InputRepair::INCOMPLETE ) ) === $outputs, "both strategies should repair {$html}" );
+}
+
 $supported = InputRepair::repair( '<p>one', 1, Generator::MODE_FRAGMENT_BODY, 'body', 100 );
 html_api_fuzz_repair_assert( '<p>one' === $supported['input'] && 'not-needed' === $supported['repair']['status'], 'a supported input should not change.' );
 
