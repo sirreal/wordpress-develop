@@ -401,4 +401,15 @@ $nul_attribute_sort = html_api_fuzz_tree_normalization_run(
 html_api_fuzz_tree_normalization_assert_compares( $nul_attribute_sort, 'NUL attribute names should sort by scrubbed name on both sides.' );
 html_api_fuzz_tree_normalization_assert( true === ( $nul_attribute_sort['comparison']['ok'] ?? null ), 'NUL attribute sort comparison should pass.' );
 
+/*
+ * In foreign content, xmlns is in the XMLNS namespace. In HTML it has none.
+ */
+$foreign_xmlns = html_api_fuzz_tree_normalization_run(
+	$tmp,
+	'foreign-xmlns',
+	base64_encode( '<p xmlns="a"><svg xmlns="b"><math xmlns="c">' ),
+	\HtmlApiFuzz\Generator::MODE_FRAGMENT_BODY
+);
+html_api_fuzz_tree_normalization_assert( true === ( $foreign_xmlns['comparison']['ok'] ?? null ), 'xmlns should compare in HTML and in foreign content.' );
+
 echo "tree renderer normalization smoke tests passed\n";

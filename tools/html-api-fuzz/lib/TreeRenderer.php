@@ -325,6 +325,10 @@ class TreeRenderer {
 		$sorted = array();
 		foreach ( $attribute_names as $attribute_name ) {
 			$display_name = (string) $processor->get_qualified_attribute_name( $attribute_name );
+			// The html5lib tree format writes the namespace before the local name; the API returns only the name.
+			if ( 'xmlns' === $display_name && 'html' !== $processor->get_namespace() ) {
+				$display_name = 'xmlns xmlns';
+			}
 			$sorted[ $attribute_name ] = self::attribute_record( $display_name );
 		}
 		uasort( $sorted, array( __CLASS__, 'compare_attribute_records' ) );
