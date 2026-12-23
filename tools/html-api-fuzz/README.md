@@ -215,14 +215,24 @@ Seeds are deterministically split between two input stages:
 - **Generated** (default ~80%): the structural grammar described under
   “Generator Profiles”.
 - **Corpus-mutated** (default ~20%, `--corpus-mutate-percent N` on
-  `worker.php`/`runner.php`): a `#data` section from the html5lib-tests
-  tree-construction corpus (`tests/phpunit/data/html5lib-tests`), passed
-  through 1–4 deterministic mutations (byte insert/replace, chunk
-  delete/duplicate, tag-name swap, case toggle, corpus splice). The stage,
-  corpus file, entry index, and operations are recorded in result metadata,
-  and the mutated input itself is in the replay manifest, so replays are
-  standalone. Inputs report `inputSource: "corpus-mutated"` and
-  `profile: "corpus-mutated"`.
+  `worker.php`/`runner.php`): a case from the web platform tests
+  tree-construction corpus
+  (`tests/phpunit/data/web-platform-tests/html_syntax_parsing_resources`),
+  passed through 1–4 deterministic mutations. Most edit whole tokens: insert,
+  duplicate, move, drop, or wrap them, close an open element, swap a tag name,
+  add an attribute, or splice tokens from another case. The rest edit bytes.
+  About 5% of these seeds use the case unmutated. The stage, corpus file, line, entry
+  index, and operations are recorded in result metadata, and the mutated
+  input itself is in the replay manifest, so replays are standalone. Inputs
+  report `inputSource: "corpus-mutated"` and `profile: "corpus-mutated"`.
+
+  The case decides the mode for about 85% of these seeds: a case without a
+  `#document-fragment` section is a full document. `create_fragment()`
+  supports only `<body>`, so a case for any other context runs behind the
+  tags that open that context, such as `<table><tbody><tr>` for `tr`.
+
+  A run stops at startup when the corpus has no cases, unless
+  `--corpus-mutate-percent 0` turns this stage off.
 
 Both stages derive entirely from the seed, so seed N always produces the same
 input for the same fuzzer version, corpus and WordPress parser.
