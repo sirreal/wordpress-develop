@@ -79,6 +79,13 @@ class Worker {
 			$generator_parameters = $generated['parameters'];
 		}
 
+		if ( in_array( $input_source, array( 'generated', 'corpus-mutated' ), true ) ) {
+			$repaired                           = InputRepair::repair( $input, $seed, $mode, $fragment_context, option_int( $options, 'repair-percent', InputRepair::DEFAULT_PERCENT ) );
+			$input                              = $repaired['input'];
+			$generator_parameters['repair']     = $repaired['repair'];
+			$generator_parameters['byteLength'] = strlen( $input );
+		}
+
 		$limits = array(
 			'maxTokens' => option_int( $options, 'max-tokens', 2000 ),
 			'maxNodes'  => option_int( $options, 'max-nodes', 3000 ),

@@ -225,7 +225,22 @@ Seeds are deterministically split between two input stages:
   `profile: "corpus-mutated"`.
 
 Both stages derive entirely from the seed, so seed N always produces the same
-input for the same fuzzer version and corpus.
+input for the same fuzzer version, corpus and WordPress parser.
+
+### Input Repair
+
+The oracle comparison needs a complete WordPress tree, so one unsupported token
+excludes the whole input from it. By default 85% of seeds from both stages are
+repaired: WordPress parses the input, and the token it reports as unsupported is
+removed until none remains. After 12 removals, or at the first unsupported token
+for 30% of the repaired seeds, the input is cut before that token instead. The
+other 15% of seeds keep their unsupported markup, which tests the unsupported
+path. Markup is no longer removed once WordPress supports it.
+
+`--repair-percent N` on `worker.php`, `runner.php` and `launcher.php` sets the
+share; `0` turns repair off. `generator.repair` in result metadata records the
+strategy, the number of tokens removed, whether the input was cut, its original
+length and the unsupported reasons. Replayed inputs are never repaired.
 
 ## Artifact Layout
 

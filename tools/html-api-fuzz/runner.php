@@ -3,7 +3,7 @@
 require_once __DIR__ . '/lib/autoload.php';
 
 function html_api_fuzz_runner_usage(): void {
-	echo "Usage: php tools/html-api-fuzz/runner.php [--output-dir DIR] [--start-seed N] [--seed-stride N] [--max-seeds N] [--duration-seconds N] [--payload-policy POLICY] [--fragment-context TAG] [--max-input-bytes N] [--dom-oracle ORACLE] [oracle options] [--force-primary-oracle] [--max-keep-per-signature N] [--keep-all-artifacts] [--stop-file PATH]\n";
+	echo "Usage: php tools/html-api-fuzz/runner.php [--output-dir DIR] [--start-seed N] [--seed-stride N] [--max-seeds N] [--duration-seconds N] [--payload-policy POLICY] [--fragment-context TAG] [--max-input-bytes N] [--repair-percent N] [--dom-oracle ORACLE] [oracle options] [--force-primary-oracle] [--max-keep-per-signature N] [--keep-all-artifacts] [--stop-file PATH]\n";
 	echo "Use --duration-seconds 0 with --max-seeds 0 for an indefinite run.\n";
 	echo "Create the stop file (default OUTPUT_DIR/STOP) to stop gracefully: the current batch finishes and no new batch starts.\n";
 	echo "Oracle findings are recorded separately from failures; pass --triage-oracle-findings to watcher.php to process them.\n";
@@ -70,6 +70,10 @@ $payload_policy   = \HtmlApiFuzz\option_string( $options, 'payload-policy', 'aut
 $fragment_context = \HtmlApiFuzz\option_string( $options, 'fragment-context', null );
 $max_input_bytes  = \HtmlApiFuzz\option_int( $options, 'max-input-bytes', 0 );
 $corpus_percent   = \HtmlApiFuzz\option_int( $options, 'corpus-mutate-percent', 20 );
+$repair_percent   = \HtmlApiFuzz\option_int( $options, 'repair-percent', \HtmlApiFuzz\InputRepair::DEFAULT_PERCENT );
+if ( $repair_percent < 0 || $repair_percent > 100 ) {
+	throw new InvalidArgumentException( 'Expected --repair-percent to be between 0 and 100.' );
+}
 $batch_size       = max( 1, \HtmlApiFuzz\option_int( $options, 'batch-size', 25 ) );
 $max_tokens       = \HtmlApiFuzz\option_int( $options, 'max-tokens', 2000 );
 $max_nodes        = \HtmlApiFuzz\option_int( $options, 'max-nodes', 3000 );
@@ -133,6 +137,7 @@ $state = array(
 	'payloadPolicy' => $payload_policy,
 	'fragmentContext' => $fragment_context,
 	'corpusMutatePercent' => $corpus_percent,
+	'repairPercent' => $repair_percent,
 	'forcePrimaryOracle' => $force_primary_oracle,
 	'maxInputBytes' => $max_input_bytes > 0 ? $max_input_bytes : null,
 	'git'           => $git_metadata,
@@ -161,7 +166,7 @@ $deadline     = $has_deadline ? microtime( true ) + $duration_seconds : null;
 $seed         = $start_seed;
 $count        = 0;
 
-function html_api_fuzz_runner_worker_args( int $seed, string $output_dir, string $profile, string $mode, string $payload_policy, ?string $fragment_context, int $max_tokens, int $max_nodes, string $git_metadata_base64, bool $fail_unsupported, bool $force_primary_oracle, int $max_input_bytes, int $corpus_percent, int $batch_count, int $seed_stride, array $oracle_worker_args ): array {
+function html_api_fuzz_runner_worker_args( int $seed, string $output_dir, string $profile, string $mode, string $payload_policy, ?string $fragment_context, int $max_tokens, int $max_nodes, string $git_metadata_base64, bool $fail_unsupported, bool $force_primary_oracle, int $max_input_bytes, int $corpus_percent, int $repair_percent, int $batch_count, int $seed_stride, array $oracle_worker_args ): array {
 	$args = array(
 		__DIR__ . '/worker.php',
 		'--seed',
@@ -203,6 +208,8 @@ function html_api_fuzz_runner_worker_args( int $seed, string $output_dir, string
 	}
 	$args[] = '--corpus-mutate-percent';
 	$args[] = (string) $corpus_percent;
+	$args[] = '--repair-percent';
+	$args[] = (string) $repair_percent;
 	foreach ( $oracle_worker_args as $arg ) {
 		$args[] = $arg;
 	}
@@ -266,7 +273,7 @@ while ( array() !== $pending_batch || ( ( ! $has_deadline || microtime( true ) <
 		$batch_keep_log = false;
 		\HtmlApiFuzz\ensure_dir( dirname( $batch_log ) );
 		\HtmlApiFuzz\append_ndjson( $events_path, array( 'at' => gmdate( 'c' ), 'kind' => 'batch-start', 'seeds' => $batch_seeds, 'logPath' => $batch_log ) );
-		$batch_args = html_api_fuzz_runner_worker_args( $batch_seeds[0], $output_dir, $profile, $mode, $payload_policy, $fragment_context, $max_tokens, $max_nodes, $git_metadata_base64, $fail_unsupported, $force_primary_oracle, $max_input_bytes, $corpus_percent, $batch_count, $seed_stride, $oracle_worker_args );
+		$batch_args = html_api_fuzz_runner_worker_args( $batch_seeds[0], $output_dir, $profile, $mode, $payload_policy, $fragment_context, $max_tokens, $max_nodes, $git_metadata_base64, $fail_unsupported, $force_primary_oracle, $max_input_bytes, $corpus_percent, $repair_percent, $batch_count, $seed_stride, $oracle_worker_args );
 		$batch_proc = \HtmlApiFuzz\run_php_process( $batch_args, $repo_root, ( $timeout_ms * $batch_count ) + $oracle_startup_grace_ms, $batch_log );
 		$pending_batch = $batch_seeds;
 	}
@@ -281,7 +288,7 @@ while ( array() !== $pending_batch || ( ( ! $has_deadline || microtime( true ) <
 	if ( null === $result ) {
 		// Isolation fallback: re-run this seed in its own process.
 		$batch_keep_log = true;
-		$args = html_api_fuzz_runner_worker_args( $current_seed, $attempt_dir, $profile, $mode, $payload_policy, $fragment_context, $max_tokens, $max_nodes, $git_metadata_base64, $fail_unsupported, $force_primary_oracle, $max_input_bytes, $corpus_percent, 1, $seed_stride, $oracle_worker_args );
+		$args = html_api_fuzz_runner_worker_args( $current_seed, $attempt_dir, $profile, $mode, $payload_policy, $fragment_context, $max_tokens, $max_nodes, $git_metadata_base64, $fail_unsupported, $force_primary_oracle, $max_input_bytes, $corpus_percent, $repair_percent, 1, $seed_stride, $oracle_worker_args );
 		$proc   = \HtmlApiFuzz\run_php_process( $args, $repo_root, $timeout_ms + $oracle_startup_grace_ms, $log_path );
 		$result = html_api_fuzz_runner_read_json_or_null( $attempt_dir . '/result.json' );
 	}

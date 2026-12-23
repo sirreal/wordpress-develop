@@ -3,7 +3,7 @@
 require_once __DIR__ . '/lib/autoload.php';
 
 function html_api_fuzz_launcher_usage(): void {
-	echo "Usage: php tools/html-api-fuzz/launcher.php [--lanes N] [--output-dir DIR] [--duration-seconds N] [--max-seeds N] [--payload-policy POLICY] [--max-input-bytes N] [--dom-oracle ORACLE] [oracle options] [--max-keep-per-signature N] [--keep-all-artifacts] [--watcher] [--triage-oracle-findings]\n";
+	echo "Usage: php tools/html-api-fuzz/launcher.php [--lanes N] [--output-dir DIR] [--duration-seconds N] [--max-seeds N] [--payload-policy POLICY] [--max-input-bytes N] [--repair-percent N] [--dom-oracle ORACLE] [oracle options] [--max-keep-per-signature N] [--keep-all-artifacts] [--watcher] [--triage-oracle-findings]\n";
 	echo "Create OUTPUT_DIR/STOP (see stop.php) to stop all lanes gracefully: each finishes its current batch and exits.\n";
 	echo "--max-keep-per-signature is applied per lane; a signature seen in every lane keeps up to N x lanes exemplar directories.\n";
 	echo "--triage-oracle-findings passes oracle findings to the watcher/minimizer when --watcher is used.\n";
@@ -114,6 +114,10 @@ $profile          = \HtmlApiFuzz\option_string( $options, 'profile', 'auto' );
 $mode             = \HtmlApiFuzz\option_string( $options, 'mode', 'auto' );
 $payload_policy   = \HtmlApiFuzz\option_string( $options, 'payload-policy', 'auto' );
 $max_input_bytes  = \HtmlApiFuzz\option_int( $options, 'max-input-bytes', 0 );
+$repair_percent   = \HtmlApiFuzz\option_int( $options, 'repair-percent', \HtmlApiFuzz\InputRepair::DEFAULT_PERCENT );
+if ( $repair_percent < 0 || $repair_percent > 100 ) {
+	throw new InvalidArgumentException( 'Expected --repair-percent to be between 0 and 100.' );
+}
 $max_tokens       = \HtmlApiFuzz\option_int( $options, 'max-tokens', 2000 );
 $max_nodes        = \HtmlApiFuzz\option_int( $options, 'max-nodes', 3000 );
 $stop_on_failure  = \HtmlApiFuzz\option_bool( $options, 'stop-on-failure', false );
@@ -174,6 +178,7 @@ $state = array(
 	'mode'          => $mode,
 	'payloadPolicy' => $payload_policy,
 	'maxInputBytes' => $max_input_bytes > 0 ? $max_input_bytes : null,
+	'repairPercent' => $repair_percent,
 	'git'           => $git_metadata,
 	'oracle'        => $oracle_metadata,
 	'status'        => 'lanes-running',
@@ -257,6 +262,8 @@ for ( $i = 0; $i < $lanes; ++$i ) {
 		$command[] = '--max-input-bytes';
 		$command[] = (string) $max_input_bytes;
 	}
+	$command[] = '--repair-percent';
+	$command[] = (string) $repair_percent;
 
 	$running[ $i ] = html_api_fuzz_launcher_start_lane( $command, $repo_root, $lane_dir . '/runner.stdout.log' );
 	$state['laneResults'][ $i ] = array(
