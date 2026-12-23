@@ -135,8 +135,9 @@ final class WP_CSS_Token_Processor {
 	/**
 	 * Comment tokens, which open with `/` `*` and close with `*` `/`.
 	 *
-	 * The tokenizer exposes comments so callers can locate them in the source.
-	 * CSS Syntax §9 permits this.
+	 * The specification's tokenizer produces no comment tokens. This processor
+	 * does, so callers can locate comments in the source. CSS Syntax §9
+	 * permits this.
 	 *
 	 * > Implementations may preserve the contents of comments and their location in the token stream.
 	 * > If they do, this preserved information must have no effect on the parsing step.
