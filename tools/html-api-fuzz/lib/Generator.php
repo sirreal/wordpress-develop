@@ -5,6 +5,183 @@ class Generator {
 	const MODE_FRAGMENT_BODY = 'fragment-body';
 	const MODE_FULL_DOCUMENT = 'full-document';
 
+	/** Public identifiers that select quirks or limited-quirks mode. */
+	const QUIRKS_PUBLIC_IDENTIFIERS = array(
+		'+//silmaril//dtd html pro v0r11 19970101//',
+		'-//advasoft ltd//dtd html 3.0 aswedit + extensions//',
+		'-//as//dtd html 3.0 aswedit + extensions//',
+		'-//ietf//dtd html 2.0 level 1//',
+		'-//ietf//dtd html 2.0 level 2//',
+		'-//ietf//dtd html 2.0 strict level 1//',
+		'-//ietf//dtd html 2.0 strict level 2//',
+		'-//ietf//dtd html 2.0 strict//',
+		'-//ietf//dtd html 2.0//',
+		'-//ietf//dtd html 2.1e//',
+		'-//ietf//dtd html 3.0//',
+		'-//ietf//dtd html 3.2 final//',
+		'-//ietf//dtd html 3.2//',
+		'-//ietf//dtd html 3//',
+		'-//ietf//dtd html level 0//',
+		'-//ietf//dtd html level 1//',
+		'-//ietf//dtd html level 2//',
+		'-//ietf//dtd html level 3//',
+		'-//ietf//dtd html strict level 0//',
+		'-//ietf//dtd html strict level 1//',
+		'-//ietf//dtd html strict level 2//',
+		'-//ietf//dtd html strict level 3//',
+		'-//ietf//dtd html strict//',
+		'-//ietf//dtd html//',
+		'-//metrius//dtd metrius presentational//',
+		'-//microsoft//dtd internet explorer 2.0 html strict//',
+		'-//microsoft//dtd internet explorer 2.0 html//',
+		'-//microsoft//dtd internet explorer 2.0 tables//',
+		'-//microsoft//dtd internet explorer 3.0 html strict//',
+		'-//microsoft//dtd internet explorer 3.0 html//',
+		'-//microsoft//dtd internet explorer 3.0 tables//',
+		'-//netscape comm. corp.//dtd html//',
+		'-//netscape comm. corp.//dtd strict html//',
+		'-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//',
+		'-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//',
+		'-//spyglass//dtd html 2.0 extended//',
+		'-//sq//dtd html 2.0 hotmetal + extensions//',
+		'-//sun microsystems corp.//dtd hotjava html//',
+		'-//sun microsystems corp.//dtd hotjava strict html//',
+		'-//w3c//dtd html 3 1995-03-24//',
+		'-//w3c//dtd html 3.2 draft//',
+		'-//w3c//dtd html 3.2 final//',
+		'-//w3c//dtd html 3.2//',
+		'-//w3c//dtd html 3.2s draft//',
+		'-//w3c//dtd html 4.0 frameset//',
+		'-//w3c//dtd html 4.0 transitional//',
+		'-//w3c//dtd html 4.01 frameset//',
+		'-//w3c//dtd html 4.01 transitional//',
+		'-//w3c//dtd html experimental 19960712//',
+		'-//w3c//dtd html experimental 970421//',
+		'-//w3c//dtd w3 html//',
+		'-//w3c//dtd xhtml 1.0 frameset//',
+		'-//w3c//dtd xhtml 1.0 transitional//',
+		'-//w3o//dtd w3 html 3.0//',
+		'-//w3o//dtd w3 html strict 3.0//en//',
+		'-//webtechs//dtd mozilla html 2.0//',
+		'-//webtechs//dtd mozilla html//',
+	);
+
+	/** SVG element names whose case the parser adjusts. */
+	const SVG_ADJUSTED_TAGS = array(
+		'altglyph',
+		'altglyphdef',
+		'altglyphitem',
+		'animatecolor',
+		'animatemotion',
+		'animatetransform',
+		'clippath',
+		'feblend',
+		'fecolormatrix',
+		'fecomponenttransfer',
+		'fecomposite',
+		'feconvolvematrix',
+		'fediffuselighting',
+		'fedisplacementmap',
+		'fedistantlight',
+		'fedropshadow',
+		'feflood',
+		'fefunca',
+		'fefuncb',
+		'fefuncg',
+		'fefuncr',
+		'fegaussianblur',
+		'feimage',
+		'femerge',
+		'femergenode',
+		'femorphology',
+		'feoffset',
+		'fepointlight',
+		'fespecularlighting',
+		'fespotlight',
+		'fetile',
+		'feturbulence',
+		'foreignobject',
+		'glyphref',
+		'lineargradient',
+		'radialgradient',
+		'textpath',
+	);
+
+	/** SVG attribute names whose case the parser adjusts. */
+	const SVG_ADJUSTED_ATTRIBUTES = array(
+		'attributename',
+		'attributetype',
+		'basefrequency',
+		'baseprofile',
+		'calcmode',
+		'clippathunits',
+		'diffuseconstant',
+		'edgemode',
+		'filterunits',
+		'glyphref',
+		'gradienttransform',
+		'gradientunits',
+		'kernelmatrix',
+		'kernelunitlength',
+		'keypoints',
+		'keysplines',
+		'keytimes',
+		'lengthadjust',
+		'limitingconeangle',
+		'markerheight',
+		'markerunits',
+		'markerwidth',
+		'maskcontentunits',
+		'maskunits',
+		'numoctaves',
+		'pathlength',
+		'patterncontentunits',
+		'patterntransform',
+		'patternunits',
+		'pointsatx',
+		'pointsaty',
+		'pointsatz',
+		'preservealpha',
+		'preserveaspectratio',
+		'primitiveunits',
+		'refx',
+		'refy',
+		'repeatcount',
+		'repeatdur',
+		'requiredextensions',
+		'requiredfeatures',
+		'specularconstant',
+		'specularexponent',
+		'spreadmethod',
+		'startoffset',
+		'stddeviation',
+		'stitchtiles',
+		'surfacescale',
+		'systemlanguage',
+		'tablevalues',
+		'targetx',
+		'targety',
+		'textlength',
+		'viewbox',
+		'viewtarget',
+		'xchannelselector',
+		'ychannelselector',
+		'zoomandpan',
+		'xmlns',
+	);
+
+	/** Elements that end a scope, in any of the scopes of the HTML standard. */
+	const SCOPE_BOUNDARIES = array(
+		'applet', 'button', 'caption', 'marquee', 'object', 'ol', 'select', 'table', 'td', 'template', 'th', 'ul',
+		'math><mi', 'math><mo', 'math><mn', 'math><ms', 'math><mtext', 'math><annotation-xml', 'math><annotation-xml encoding="text/html"',
+		'svg><desc', 'svg><foreignObject', 'svg><title',
+	);
+
+	/** Elements whose start or end tag looks for an open element. */
+	const SCOPED_ELEMENTS = array(
+		'a', 'address', 'b', 'button', 'code', 'dd', 'div', 'dt', 'form', 'h1', 'h2', 'li', 'nobr', 'option', 'optgroup', 'p', 'pre', 'rt', 'span', 'x-y',
+	);
+
 	private $rng;
 	private $profile;
 	private $payload_policy;
@@ -245,7 +422,7 @@ class Generator {
 	}
 
 	private function full_document( string $body ): string {
-		$doctype = $this->rng->chance( 70 ) ? $this->doctype() : '';
+		$doctype = $this->rng->chance( 70 ) ? $this->doctype( 45 ) : '';
 		$head    = $this->rng->chance( 65 ) ? '<head>' . $this->head_nodes() . '</head>' : $this->head_nodes();
 		$attrs   = $this->attrs();
 		$body_at = $this->attrs();
@@ -253,6 +430,16 @@ class Generator {
 		if ( $this->body_implied && $this->rng->chance( 95 ) ) {
 			// WordPress drops the attributes of a repeated BODY tag. This known failure would hide any other in the input.
 			$body_at = '';
+		}
+
+		if ( $this->rng->chance( false === stripos( $doctype, 'PUBLIC' ) ? 5 : 85 ) ) {
+			// TABLE closes an open P except in quirks mode, the only effect of the mode on the tree.
+			$this->mark_feature( 'doctype:quirks-probe' );
+			$body = '<p>x<table></table>' . $body;
+		}
+		if ( $this->rng->chance( 10 ) ) {
+			// A BODY start tag makes the parser ignore FRAMESET.
+			return $doctype . $head . $this->frameset_ok_probe() . $body;
 		}
 
 		if ( $this->rng->chance( 7 ) ) {
@@ -279,6 +466,19 @@ class Generator {
 		}
 
 		return $doctype . '<html' . $attrs . '>' . $head . '<body' . $body_at . '>' . $body . ( $this->rng->chance( 75 ) ? '</body></html>' . $trailer : '' );
+	}
+
+	/**
+	 * A FRAMESET after a few tokens, some of which make the parser ignore it.
+	 */
+	private function frameset_ok_probe(): string {
+		$this->mark_feature( 'frameset:ok-probe' );
+		$out = '';
+		for ( $i = $this->rng->int( 1, 2 ); $i > 0; $i-- ) {
+			$tag  = $this->rng->choice( array_merge( $this->void_tags, $this->normal_tags, $this->less_common_tags ) );
+			$out .= $this->rng->choice( array( ' ', "\0", '<input type=HIDDEN>', '<!--x-->', "<{$tag}>", "<{$tag}>", "<{$tag}>", "</{$tag}>" ) );
+		}
+		return $out . '<frameset><frame></frameset>';
 	}
 
 	private function frameset( int $depth ): string {
@@ -436,6 +636,7 @@ class Generator {
 			'special-closers' => 1,
 			'document-tag'    => 1,
 			'scope-boundary'  => 1,
+			'scope-walk'      => 12,
 			'weird-tag'       => 0,
 			'doctype'         => 2,
 			'bogus'           => 2,
@@ -520,6 +721,8 @@ class Generator {
 				return $this->document_tag();
 			case 'scope-boundary':
 				return $this->scope_boundary( $depth - 1 );
+			case 'scope-walk':
+				return $this->scope_walk() . $this->scope_walk();
 			case 'weird-tag':
 				return $this->weird_element( $depth - 1 );
 			case 'doctype':
@@ -549,8 +752,19 @@ class Generator {
 		}
 
 		$close = $this->rng->chance( 'incomplete-malformed' === $this->profile ? 55 : 85 );
-		$end   = $close ? '</' . ( $this->rng->chance( 88 ) ? $tag : $this->tag_name() ) . '>' : '';
-		return '<' . $tag . $this->attrs() . '>' . $this->nodes( $depth, 'body' ) . $end;
+		$end   = $close ? $this->end_tag( $this->rng->chance( 88 ) ? $tag : $this->tag_name() ) : '';
+		return '<' . $tag . $this->attrs() . '>' . $this->leading_newline( $tag ) . $this->nodes( $depth, 'body' ) . $end;
+	}
+
+	/**
+	 * PRE, LISTING and TEXTAREA drop one leading newline.
+	 */
+	private function leading_newline( string $tag ): string {
+		if ( ! in_array( $tag, array( 'listing', 'pre', 'textarea' ), true ) || ! $this->rng->chance( 50 ) ) {
+			return '';
+		}
+		$this->mark_feature( 'text:leading-newline' );
+		return $this->rng->choice( array( "\n", "\n\n", "\r\n", "\r", '&#10;', "\0\n", "<!--x-->\n" ) );
 	}
 
 	private function weird_element( int $depth ): string {
@@ -651,7 +865,8 @@ class Generator {
 			case 3:
 				// Reconstruction across sibling blocks: <p><b>x</p><p>y</p>
 				$this->mark_feature( 'adoption:reconstruction' );
-				return "<{$block}><{$f1}>{$t1}</{$block}><{$block}>{$t2}</{$block}>";
+				$gap = $this->rng->choice( array( '', ' ', "\0", '<!--x-->' ) );
+				return "<{$block}><{$f1}>{$t1}</{$block}>{$gap}<{$block}>{$t2}</{$block}>";
 			case 4:
 				// Nested anchors: <a>1<div>2<a>3
 				$this->mark_feature( 'adoption:nested-anchor' );
@@ -764,7 +979,8 @@ class Generator {
 			? $this->node( max( 0, $depth - 1 ), 'body' )
 			: $t2;
 
-		return '<p>' . $cluster . $t1 . '</p><p>' . $inner . '</p>';
+		$gap = $this->rng->choice( array( '', '', ' ', "\n", "\0", '<!--x-->' ) );
+		return '<p>' . $cluster . $t1 . '</p>' . $gap . '<p>' . $gap . $inner . '</p>';
 	}
 
 	/**
@@ -963,6 +1179,45 @@ class Generator {
 		return "<{$outer}><{$boundary}>{$inner}</{$outer}>" . ( $this->rng->chance( 75 ) ? "</{$boundary}>" : '' ) . $this->terminal_ascii( 2 ) . "</{$outer}>";
 	}
 
+	/**
+	 * Opens an element, puts others inside it, then sends a start or end tag
+	 * that searches the stack of open elements for the first one. Text after
+	 * each tag shows its parent.
+	 */
+	private function scope_walk(): string {
+		$this->mark_feature( 'scope-walk' );
+		$any     = array_merge( $this->normal_tags, $this->less_common_tags );
+		$plain   = $this->rng->chance( 25 );
+		$names   = array( $plain ? $this->rng->choice( array( 'span', 'rt', 'x-y' ) ) : $this->rng->choice( self::SCOPED_ELEMENTS ) );
+		$out     = '<' . $names[0] . '>';
+		for ( $i = $this->rng->int( 1, 3 ); $i > 0; $i-- ) {
+			$name = $this->rng->choice( $this->rng->chance( $plain ? 20 : 65 ) ? self::SCOPE_BOUNDARIES : $any );
+			if ( in_array( $name, array( 'td', 'th' ), true ) ) {
+				$out .= '<table><tr>';
+			} elseif ( 'caption' === $name ) {
+				$out .= '<table>';
+			}
+			$out    .= '<' . $name . '>' . $this->rng->choice( array( '', '', '', 'x', ' ', "\0" ) );
+			$parts   = explode( '><', $name );
+			$names[] = strtok( end( $parts ), ' ' );
+		}
+		for ( $i = $this->rng->int( 1, 4 ); $i > 0; $i-- ) {
+			$name = $this->rng->chance( 60 ) ? $names[0] : $this->rng->choice( $names );
+			$out .= $this->rng->chance( 60 ) ? $this->end_tag( $name ) : '<' . $name . '>';
+			$out .= $this->rng->choice( array( 'x', 'y', 'z', "\n", "\0" ) );
+		}
+		return $out;
+	}
+
+	private function end_tag( string $name ): string {
+		if ( $this->rng->chance( 88 ) ) {
+			return '</' . $name . '>';
+		}
+		$this->mark_feature( 'end-tag:suffix' );
+		$suffix = $this->rng->choice( array( ' ', '/', "\n", "\f", "\t/", "\r", ' a=">"', '/a', ' /', '//' ) );
+		return '</' . ( $this->rng->chance( 30 ) ? strtoupper( $name ) : $name ) . $suffix . '>';
+	}
+
 	private function foreign( int $depth ): string {
 		$this->mark_feature( 'foreign-content' );
 
@@ -1023,7 +1278,7 @@ class Generator {
 	private function foreign_breakout( int $depth ): string {
 		$this->mark_feature( 'foreign:breakout' );
 		$root = $this->rng->chance( 50 ) ? 'svg' : 'math';
-		switch ( $this->rng->int( 1, 5 ) ) {
+		switch ( $this->rng->weighted( array( 1 => 50, 2 => 14, 3 => 10, 4 => 12, 5 => 14 ) ) ) {
 			case 5:
 				// Of all end tags, only BR and P leave foreign content.
 				$this->mark_feature( 'foreign:breakout-end-tag' );
@@ -1063,6 +1318,19 @@ class Generator {
 		for ( $i = $this->rng->int( 1, 4 ); $i > 0; $i-- ) {
 			$tag  = $this->rng->choice( $names );
 			$attr = $this->rng->chance( 40 ) ? $this->rng->choice( $attrs ) : '';
+			if ( $this->rng->chance( 20 ) ) {
+				$this->mark_feature( 'foreign:adjusted-name' );
+				for ( $n = $this->rng->int( 3, 8 ); $n > 0; $n-- ) {
+					$tag  = $this->rng->choice( self::SVG_ADJUSTED_TAGS );
+					$tag  = $this->rng->chance( 25 ) ? strtoupper( $tag ) : $tag;
+					$out .= '<' . $tag . ' ' . $this->rng->choice( self::SVG_ADJUSTED_ATTRIBUTES ) . '=x ' . $this->rng->choice( self::SVG_ADJUSTED_ATTRIBUTES ) . '/>';
+				}
+				continue;
+			} elseif ( $this->rng->chance( 8 ) ) {
+				// HTML names that stay in the foreign namespace.
+				$this->mark_feature( 'foreign:html-name' );
+				$tag = $this->rng->choice( array( 'a', 'button', 'caption', 'form', 'li', 'option', 'select', 'tbody', 'td', 'template', 'tr' ) );
+			}
 			if ( $this->rng->chance( 25 ) ) {
 				$this->mark_feature( 'foreign:self-closing' );
 				$out .= '<' . $tag . $attr . '/>';
@@ -1084,7 +1352,7 @@ class Generator {
 			}
 			$out .= '<' . $tag . $attr . '>' . $inner . ( $this->rng->chance( 75 ) ? '</' . $tag . '>' : '' );
 		}
-		return '<' . $root . ( $this->rng->chance( 40 ) ? $this->rng->choice( $attrs ) : '' ) . '>' . $out . ( $this->rng->chance( 80 ) ? '</' . $root . '>' : '' );
+		return '<' . $root . ( $this->rng->chance( 40 ) ? $this->rng->choice( $attrs ) : '' ) . ( $this->rng->chance( 8 ) ? '/>' : '>' ) . $out . ( $this->rng->chance( 80 ) ? '</' . $root . '>' : '' );
 	}
 
 	private function raw_element(): string {
@@ -1096,12 +1364,57 @@ class Generator {
 		if ( $this->rng->chance( 45 ) ) {
 			$tag = $this->rng->choice( $this->rcdata_tags );
 			$this->mark_feature( 'rcdata' );
-			return '<' . $tag . $this->attrs() . '>' . $this->terminal_rcdata() . ( $this->rng->chance( 82 ) ? '</' . $tag . '>' : '' );
+			return '<' . $tag . $this->attrs() . '>' . $this->leading_newline( $tag ) . $this->terminal_rcdata() . $this->partial_end_tags( $tag ) . ( $this->rng->chance( 82 ) ? $this->end_tag( $tag ) : '' ) . $this->second_end_tag( $tag );
 		}
 
-		$tag = $this->rng->choice( $this->raw_tags );
+		$tag = $this->rng->chance( 30 ) ? 'script' : $this->rng->choice( $this->raw_tags );
 		$this->mark_feature( 'rawtext' );
-		return '<' . $tag . $this->attrs() . '>' . $this->terminal_text( true ) . ( $this->rng->chance( 82 ) ? '</' . $tag . '>' : '' );
+		$text = 'script' === $tag && $this->rng->chance( 60 ) ? $this->script_escapes() : $this->terminal_text( true ) . $this->partial_end_tags( $tag );
+		return '<' . $tag . $this->attrs() . '>' . $text . ( $this->rng->chance( 82 ) ? $this->end_tag( $tag ) : '' ) . $this->second_end_tag( $tag );
+	}
+
+	/**
+	 * A later end tag, so that a parser that misses the first one still reaches
+	 * the end of the input instead of reporting it as incomplete.
+	 */
+	private function second_end_tag( string $tag ): string {
+		return $this->rng->chance( 35 ) ? $this->terminal_ascii( 2 ) . '</' . $tag . '>' : '';
+	}
+
+	/**
+	 * Text in RAWTEXT and RCDATA elements that starts like their end tag.
+	 */
+	private function partial_end_tags( string $tag ): string {
+		if ( ! $this->rng->chance( 25 ) ) {
+			return '';
+		}
+		$this->mark_feature( 'raw:partial-end-tag' );
+		$name = $this->rng->chance( 50 ) ? $tag : substr( $tag, 0, -1 );
+		return '</' . $name . $this->rng->choice( array( 'x', '-', '', '<', "\0", '&gt;' ) ) . $this->terminal_ascii( 2 );
+	}
+
+	/**
+	 * The tokens that move SCRIPT data between its escaped states.
+	 */
+	private function script_escapes(): string {
+		$this->mark_feature( 'script:escapes' );
+		$out = '';
+		for ( $i = $this->rng->int( 3, 9 ); $i > 0; $i-- ) {
+			switch ( $this->rng->weighted( array( 'open' => 22, 'close' => 14, 'tag' => 54, 'text' => 10 ) ) ) {
+				case 'open':
+					$out .= $this->rng->choice( array( '<!--', '<!--', '<!-->', '<!--->', '<!-' ) );
+					break;
+				case 'close':
+					$out .= $this->rng->choice( array( '-->', '-->', '--!>', '->', '--' ) );
+					break;
+				case 'tag':
+					$out .= $this->rng->choice( array( '<', '</' ) ) . $this->rng->choice( array( 'script', 'script', 'script', 'script', 'SCRIPT', 'scripts', 'scrip' ) ) . $this->rng->choice( array( '>', '>', ' ', '/', "\f" ) );
+					break;
+				default:
+					$out .= $this->rng->choice( array( 'x', '-', '<', "\n", '>' ) );
+			}
+		}
+		return $out;
 	}
 
 	private function leaf(): string {
@@ -1338,13 +1651,20 @@ class Generator {
 		return $gap;
 	}
 
-	private function doctype(): string {
-		if ( $this->rng->chance( 70 ) ) {
+	private function doctype( int $plain_percent = 70 ): string {
+		if ( $this->rng->chance( $plain_percent ) ) {
 			return '<!DOCTYPE html>';
 		}
-		if ( $this->rng->chance( 35 ) ) {
+		if ( $this->rng->chance( 60 ) ) {
 			// Quirks and limited-quirks doctypes change tree construction.
 			$this->mark_feature( 'doctype:quirky' );
+			if ( $this->rng->chance( 65 ) ) {
+				$public = $this->rng->choice( self::QUIRKS_PUBLIC_IDENTIFIERS );
+				$public = $this->rng->chance( 50 ) ? strtoupper( $public ) : $public;
+				$public = $this->rng->chance( 60 ) ? $public . 'EN' : $public;
+				$system = $this->rng->choice( array( '', '', ' ""', ' "x"' ) );
+				return "<!DOCTYPE html PUBLIC \"{$public}\"{$system}>";
+			}
 			return $this->rng->choice(
 				array(
 					'<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">',
@@ -1363,7 +1683,7 @@ class Generator {
 		switch ( $this->rng->weighted( array( 'cdata' => 28, 'pi' => 20, 'bogus-declaration' => 18, 'bad-end-tag' => 14, 'short-open' => 12, 'double-slash' => 8 ) ) ) {
 			case 'pi':
 				$this->mark_feature( 'bogus:pi-comment' );
-				return '<?target?>';
+				return $this->processing_instruction();
 			case 'bogus-declaration':
 				$this->mark_feature( 'bogus:declaration-comment' );
 				return '<!not-a-comment>';
@@ -1377,6 +1697,12 @@ class Generator {
 			default:
 				return '<![CDATA[' . $this->terminal_text() . ']]>';
 		}
+	}
+
+	private function processing_instruction(): string {
+		$target = $this->rng->choice( array( 'target', 'php', 'xml', 'XML', 'Xml', 'xml-stylesheet', 'XML-Stylesheet', 'xmlx', 'a:b', 'a.b', '_x', '1x', '-', '' ) );
+		$data   = $this->rng->choice( array( '', ' ', " a=\"b\"", '?', "\n\tx ", '??', ' <b', "\r\nx" ) );
+		return '<?' . $target . $data . $this->rng->choice( array( '?>', '?>', '>', ' ?>' ) );
 	}
 
 	private function comment(): string {
@@ -1413,7 +1739,7 @@ class Generator {
 				return '<!--x';
 			case 'bogus-pi':
 				$this->mark_feature( 'comment:bogus-pi' );
-				return '<?target?>';
+				return $this->processing_instruction();
 			case 'bogus-declaration':
 				$this->mark_feature( 'comment:bogus-declaration' );
 				return '<!not-a-comment>';
@@ -1428,6 +1754,11 @@ class Generator {
 		if ( ! $raw && $this->rng->chance( 8 ) ) {
 			$this->mark_feature( 'text:whitespace-only' );
 			return $this->whitespace();
+		}
+		if ( ! $raw && $this->rng->chance( 3 ) ) {
+			// Text that starts with NUL has its own rules in most insertion modes.
+			$this->mark_feature( 'text:null-first' );
+			return $this->rng->choice( array( "\0", "\0\0", "\0 ", " \0", "\0x" ) );
 		}
 
 		$parts = array();
@@ -1458,7 +1789,7 @@ class Generator {
 	}
 
 	private function terminal_attr_value(): string {
-		return $this->terminal_payload() . ( $this->rng->chance( 45 ) ? $this->entity_or_markup_attr() : '' );
+		return $this->terminal_payload() . ( $this->rng->chance( 45 ) ? $this->entity_or_markup_attr() . ( $this->rng->chance( 40 ) ? $this->rng->choice( array( '=', '=x', '1', 'a', 'Z', ';', '-' ) ) : '' ) : '' );
 	}
 
 	private function terminal_payload(): string {

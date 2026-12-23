@@ -207,7 +207,7 @@ class TreeRenderer {
 		}
 
 		$unsupported_exception = $processor->get_unsupported_exception();
-		if ( null !== $unsupported_exception && self::is_ignored_presumptuous_tag_exception( $unsupported_exception ) ) {
+		if ( null !== $unsupported_exception && self::is_ignored_presumptuous_tag_exception( $unsupported_exception, $html ) ) {
 			if ( '' !== $text_node ) {
 				$output .= "{$text_node}\"\n";
 				++$line_count;
@@ -305,8 +305,13 @@ class TreeRenderer {
 		);
 	}
 
-	private static function is_ignored_presumptuous_tag_exception( \WP_HTML_Unsupported_Exception $e ): bool {
+	/**
+	 * The parser ignores `</>`, so stopping at one loses nothing when it ends
+	 * the input. Otherwise the tree lacks everything after it.
+	 */
+	private static function is_ignored_presumptuous_tag_exception( \WP_HTML_Unsupported_Exception $e, string $html ): bool {
 		return '#presumptuous-tag' === $e->token_name
+			&& strlen( $html ) === $e->token_at + strlen( $e->token )
 			&& '</>' === $e->token
 			&& 'Content outside of HTML is unsupported.' === $e->getMessage();
 	}

@@ -4,7 +4,10 @@ namespace HtmlApiFuzz;
 class HtmlApiBootstrap {
 	private static $loaded = false;
 
-	public static function load(): void {
+	/**
+	 * @param string|null $html_api_directory Alternative to `src/wp-includes/html-api`, for the first call only.
+	 */
+	public static function load( ?string $html_api_directory = null ): void {
 		if ( self::$loaded ) {
 			return;
 		}
@@ -44,7 +47,11 @@ class HtmlApiBootstrap {
 		);
 
 		foreach ( $files as $file ) {
-			require_once $root . DIRECTORY_SEPARATOR . $file;
+			$path = $root . DIRECTORY_SEPARATOR . $file;
+			if ( null !== $html_api_directory && 'html-api' === basename( dirname( $file ) ) ) {
+				$path = $html_api_directory . DIRECTORY_SEPARATOR . basename( $file );
+			}
+			require_once $path;
 		}
 
 		self::$loaded = true;

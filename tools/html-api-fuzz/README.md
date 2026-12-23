@@ -474,6 +474,14 @@ auto-closing chains (`li`, `dd`/`dt`, headings, `p`), and named character
 references with longest-prefix-match ambiguity (`&notit;`, `&copyright;`,
 `&ngE`, ...).
 
+They can also open an element inside each kind of scope boundary and then send
+tags that search for it (`scope-walk`), end tags with a solidus, whitespace or
+attributes, text that starts like the end tag of a RAWTEXT or RCDATA element,
+SCRIPT escape sequences, leading newlines in `pre`, `listing` and `textarea`,
+and every SVG name whose case the parser adjusts. Full documents also try each
+quirks-mode public identifier with a TABLE inside a P, and a FRAMESET after a
+few tokens.
+
 Terminal payloads are selected by a separate policy:
 
 - `valid-utf8`: structural cases with ASCII, Unicode, controls, and
@@ -497,6 +505,26 @@ is provided. Historical `invalid-byte-heavy` labels are accepted only as replay
 metadata for direct inputs and are not selectable for generated runs.
 Replayed and minimized manifests keep immediate `inputSource` metadata separate
 from `originalGenerator` metadata.
+
+## Seeded Defects
+
+`seeded-defects.php` measures which parser defects the inputs catch. It copies
+the HTML API once for each entry in `seeded-defects/defects.php`, changes one
+condition in the copy, and runs the same seeds against all copies. `src/` is
+never changed.
+
+```bash
+php tools/html-api-fuzz/seeded-defects.php --seeds 1200 --jobs 4 --output-dir /tmp/html-api-seeded-defects
+```
+
+The report lists the catches per 1,000 seeds and the first seed that catches
+each defect. `corpus changed` counts the web platform test inputs whose result
+changes, and `and complete` those the changed parser still accepts. A defect
+that only makes the parser reject more input cannot be caught by comparing
+trees, because rejected input is not compared.
+
+Use new seeds after changing the generator, and add defects the change was not
+written for. Otherwise the result only shows that the change fits the list.
 
 ## Tree Comparison
 

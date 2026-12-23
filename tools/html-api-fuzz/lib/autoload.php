@@ -8,6 +8,7 @@ require_once __DIR__ . '/Generator.php';
 require_once __DIR__ . '/InputRepair.php';
 require_once __DIR__ . '/TreeRenderer.php';
 require_once __DIR__ . '/OracleRenderer.php';
+require_once __DIR__ . '/CachedOracleRenderer.php';
 require_once __DIR__ . '/TagInvariants.php';
 require_once __DIR__ . '/Signature.php';
 require_once __DIR__ . '/EditSequence.php';

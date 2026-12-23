@@ -313,6 +313,12 @@ $required_generator_features = array(
 	'tag:less-common',
 	'document-tag',
 	'scope-boundary',
+	'scope-walk',
+	'end-tag:suffix',
+	'raw:partial-end-tag',
+	'script:escapes',
+	'text:leading-newline',
+	'text:null-first',
 	'ruby',
 	'table:caption',
 	'table:caption-breaker',
@@ -323,9 +329,11 @@ $required_generator_features = array(
 	'template-table-mode',
 	'foreign:breakout-end-tag',
 	'foreign:children',
+	'foreign:adjusted-name',
+	'foreign:html-name',
 	'foreign:self-closing',
 );
-$found_document_features = array_fill_keys( array( 'head:content', 'head:noscript', 'head:noscript-breaker', 'after-head', 'content-after-html', 'frameset', 'frameset:after-html', 'frameset-ignored-raw' ), false );
+$found_document_features = array_fill_keys( array( 'head:content', 'head:noscript', 'head:noscript-breaker', 'after-head', 'content-after-html', 'frameset', 'frameset:after-html', 'frameset-ignored-raw', 'frameset:ok-probe', 'doctype:quirks-probe' ), false );
 for ( $seed = 1; $seed <= 512; ++$seed ) {
 	$generated = \HtmlApiFuzz\Generator::generate( $seed, 'full-document', \HtmlApiFuzz\Generator::MODE_FULL_DOCUMENT, 'mostly-valid', null );
 	foreach ( array_intersect( array_keys( $found_document_features ), $generated['parameters']['features'] ) as $feature ) {
