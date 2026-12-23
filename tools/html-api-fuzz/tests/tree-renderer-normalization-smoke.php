@@ -258,6 +258,14 @@ $presumptuous_tag_full_document = html_api_fuzz_tree_normalization_run(
 html_api_fuzz_tree_normalization_assert_compares( $presumptuous_tag_full_document, 'Full-document presumptuous tag closers after HTML should be ignored by the worker.' );
 html_api_fuzz_tree_normalization_assert( true === ( $presumptuous_tag_full_document['comparison']['ok'] ?? null ), 'Full-document presumptuous tag closer comparison should pass.' );
 
+$presumptuous_tag_before_text = html_api_fuzz_tree_normalization_run(
+	$tmp,
+	'presumptuous-tag-before-text',
+	base64_encode( 'a</html></>b' ),
+	\HtmlApiFuzz\Generator::MODE_FULL_DOCUMENT
+);
+html_api_fuzz_tree_normalization_assert( 'unsupported' === ( $presumptuous_tag_before_text['status'] ?? null ), 'A presumptuous tag closer that WordPress stops at should be unsupported when input follows it.' );
+
 /*
  * Current trunk applies deferred byte processing at read interfaces: NUL is
  * exposed as U+FFFD and CR/CRLF as LF, matching spec-following oracles. These
