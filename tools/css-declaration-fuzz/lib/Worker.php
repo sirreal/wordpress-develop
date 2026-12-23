@@ -422,6 +422,11 @@ class Worker {
 		$count        = max( 1, option_int( $options, 'count', 100 ) );
 		$failures_out = option_string( $options, 'failures-out', null );
 		$max_failures = max( 1, option_int( $options, 'max-failures', 100 ) );
+		$harness      = option_string( $options, 'lexbor-harness', null );
+		if ( null !== $harness ) {
+			LexborHarness::use_path( $harness );
+		}
+
 		$summary      = array(
 			'kind'       => 'css-declaration-fuzz-batch-summary',
 			'cases'      => 0,

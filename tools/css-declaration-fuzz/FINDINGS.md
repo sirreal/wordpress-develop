@@ -100,3 +100,15 @@ The token round trip, builder and mutation checks reported nothing.
 `css-api/serializer-delim-whitespace` at 854cbd4089 (https://github.com/sirreal/wordpress-develop/pull/136) writes no space for whitespace after a `\` delim: the newline written with the delim is the whitespace. Both `color:{\` LF `}` and `color:{\` LF now serialize to `color: {\` LF `};`, which reads back the same.
 
 All 13 seeds above replay with no failures; seed 603704 still fails with the serializer from before the merge. `tests/self-check.php` passes. A 270 s run on 2 lanes (seeds 200,000,001 to 200,200,400 and 300,000,001 to 300,200,200; 400,600 cases) found 0 failures and 0 crashes. The css-api and html-api PHPUnit groups pass on this branch.
+
+## Run run-20261222-204144 (2026-12-22, 4 lanes × 18,000 s, head 605cc3a219)
+
+53,919,900 seeds from 400,000,001, 500,000,001, 600,000,001 and 700,000,001. 0 failures, 0 crashes. This run had no Lexbor comparison.
+
+## Lexbor oracle (2026-12-23)
+
+Built from Lexbor master `fe15d889cabeb574eda7ebb3047c3a0532324e14`. A sweep of 319,100 seeds in 8 ranges from 841,000,001 to 848,000,001 made 2,871,900 comparisons with 0 failures and 0 crashes. The four known differences in `README.md` account for every disagreement: 10,809 `nonAsciiIdent`, 2,656 `stringEndsInBackslash`, 1,105 `urlAtEnd` and 235 `hyphenInvalidByte`.
+
+To show what the comparison adds, a copy of the tokenizer decoded the escape `\31` as `2`. Over seeds 1 to 20,000 the earlier checks reported 22 failures in two round-trip signatures. The Lexbor checks reported 289 more, and the minimizer reduced the first to `\31`.
+
+`tests/self-check.php` collected failures into a copied array, so its token round trip and builder assertions could not fail. They now can, and they pass.

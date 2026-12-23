@@ -42,15 +42,20 @@ $eof = new WP_HTML_Style_Attribute_Processor( 'color: var(--x' );
 css_declaration_fuzz_check( $eof->append_declaration( 'background', 'white' ), 'EOF repair append succeeds' );
 css_declaration_fuzz_check( 'color: var(--x); background: white;' === $eof->get_updated_style(), 'EOF repair is precise' );
 
-$collect = static function () {
+// Returns a $check callback that adds the name of each failed check to $failures.
+$collect = static function ( array &$failures ): callable {
 	$failures = array();
-	$check    = static function ( bool $condition, string $invariant, array $detail = array() ) use ( &$failures ): void {
+	return static function ( bool $condition, string $invariant, array $detail = array() ) use ( &$failures ): void {
 		if ( ! $condition ) {
 			$failures[] = $invariant;
 		}
 	};
-	return array( &$failures, $check );
 };
+
+$failures = array();
+$check    = $collect( $failures );
+$check( false, 'example' );
+css_declaration_fuzz_check( array( 'example' ) === $failures, 'failed checks are collected' );
 
 $tricky = array(
 	'', 'a', '<!/**/--x', '--/**/>', "a\\\n b", 'uRl(a b', 'URL( x )', 'url(a', '1\\65 3', '1e3px', '#1a', '#-1', '#\\31 a',
@@ -58,7 +63,7 @@ $tricky = array(
 	'u\\72l(x)', '\\75 rl(x)', 'url(\\29 )', 'a/**/b', '1/**/%', '.5', '+.5', '-->', '<!--', 'é中', "\u{FEFF}x",
 );
 foreach ( $tricky as $css ) {
-	list( $failures, $check ) = $collect();
+	$check      = $collect( $failures );
 	$types      = array();
 	$operations = array();
 	\CssDeclarationFuzz\TokenChecks::roundtrip( $css, $check, $types, $operations );
@@ -87,8 +92,64 @@ foreach ( array( '"abc"', 'url(a)', 'calc(', 'a', '1px', '\\\\', "a\\\n" ) as $c
 	css_declaration_fuzz_check( $last_complete( $css ), 'complete last token in ' . $css );
 }
 
+$lexbor = static function ( string $css ): array {
+	return \CssDeclarationFuzz\LexborHarness::tokenize( $css );
+};
+$lexbor_compare = static function ( string $css ) use ( $collect ): array {
+	$failures   = array();
+	$check      = $collect( $failures );
+	$operations = array();
+	$tokens     = \CssDeclarationFuzz\TokenChecks::tokenize( $css, $check, 'self-check' );
+	\CssDeclarationFuzz\LexborOracle::compare( $css, $tokens, $check, 'style', $operations );
+	unset( $operations['lexbor.compared'] );
+	return array( $failures, array_keys( $operations ) );
+};
+css_declaration_fuzz_check(
+	array( 'ident-token', '/*x*/', 'dimension-token', 'px', 1.5, true ) === array(
+		$lexbor( 'a/**/' )[0]['type'],
+		substr( 'a/*x*/', $lexbor( 'a/*x*/' )[1]['start'], $lexbor( 'a/*x*/' )[1]['length'] ),
+		$lexbor( '+1.5p\\78' )[0]['type'],
+		$lexbor( '+1.5p\\78' )[0]['value'],
+		$lexbor( '+1.5p\\78' )[0]['number'],
+		$lexbor( '+1.5p\\78' )[0]['haveSign'],
+	),
+	'Lexbor reports types, ranges, comments, decoded values and numbers'
+);
+foreach (
+	array(
+		'color: "a\\62 c" url( x ) #1a 1e3px -5% /* c */ f([{}]) !@x' => array(),
+		'"a\\'            => array( 'lexborKnown.stringEndsInBackslash' ),
+		'a u\\72l('        => array( 'lexborKnown.urlAtEnd' ),
+		"\u{E9} URL( \n"     => array( 'lexborKnown.urlAtEnd' ),
+		"-\u{A7} b"       => array( 'lexborKnown.nonAsciiIdent' ),
+		"a-\x80 -\x80"    => array( 'lexborKnown.hyphenInvalidByte' ),
+		"-\u{D7} -\x80 \"\\" => array( 'lexborKnown.stringEndsInBackslash', 'lexborKnown.nonAsciiIdent', 'lexborKnown.hyphenInvalidByte' ),
+	) as $css => $known
+) {
+	css_declaration_fuzz_check( array( array(), $known ) === $lexbor_compare( $css ), 'Lexbor comparison of ' . \CssDeclarationFuzz\printable_bytes( $css ) . ': ' . json_encode( $lexbor_compare( $css ) ) );
+}
+
+// Tokens read from other CSS stand in for a tokenizer defect.
+foreach (
+	array(
+		'type'        => array( 'a', '1' ),
+		'length'      => array( 'ab', 'a' ),
+		'count'       => array( 'a b', 'a' ),
+		'value'       => array( '"a"', '"b"' ),
+		'number'      => array( '1px', '2px' ),
+		'number-sign' => array( '+1', '01' ),
+		'number-flag' => array( '1e0', '001' ),
+	) as $kind => $pair
+) {
+	$check      = $collect( $failures );
+	$operations = array();
+	$tokens     = \CssDeclarationFuzz\TokenChecks::tokenize( $pair[1], $check, 'self-check' );
+	\CssDeclarationFuzz\LexborOracle::compare( $pair[0], $tokens, $check, 'style', $operations );
+	css_declaration_fuzz_check( array( "lexbor-style-{$kind}-mismatch" ) === $failures, "Lexbor comparison detects a {$kind} difference: " . implode( ', ', $failures ) );
+}
+
 for ( $seed = 1; $seed <= 50; $seed++ ) {
-	list( $failures, $check ) = $collect();
+	$check      = $collect( $failures );
 	$operations = array();
 	\CssDeclarationFuzz\TokenChecks::builder( $seed, $check, $operations );
 	css_declaration_fuzz_check( empty( $failures ), "builder seed {$seed}: " . implode( ', ', $failures ) );

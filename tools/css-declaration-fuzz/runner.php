@@ -4,6 +4,7 @@
 
 require_once __DIR__ . '/lib/autoload.php';
 
+use CssDeclarationFuzz\LexborHarness;
 use function CssDeclarationFuzz\append_ndjson;
 use function CssDeclarationFuzz\ensure_dir;
 use function CssDeclarationFuzz\git_metadata;
@@ -106,6 +107,16 @@ if ( $max_seeds < 1 ) {
 	exit( 1 );
 }
 
+try {
+	$lexbor = array(
+		'commit'  => LexborHarness::commit(),
+		'harness' => LexborHarness::path(),
+	);
+} catch ( RuntimeException $e ) {
+	fwrite( STDERR, $e->getMessage() . "\n" );
+	exit( 1 );
+}
+
 ensure_dir( $output_dir );
 $failures_path = $output_dir . '/failures.ndjson';
 $state_path    = $output_dir . '/state.json';
@@ -115,6 +126,7 @@ $state         = array(
 	'startedAt'       => gmdate( 'c' ),
 	'updatedAt'       => gmdate( 'c' ),
 	'git'             => git_metadata(),
+	'lexbor'          => $lexbor,
 	'phpVersion'      => PHP_VERSION,
 	'outputDir'       => $output_dir,
 	'startSeed'       => $start_seed,
@@ -145,7 +157,7 @@ while ( $seed < $end_seed ) {
 
 	$count   = min( $chunk_size, $end_seed - $seed );
 	$process = css_declaration_fuzz_run_php(
-		array( $worker_script, '--start-seed', (string) $seed, '--count', (string) $count, '--failures-out', $failures_path, '--max-failures', (string) ( $count * 32 ) ),
+		array( $worker_script, '--start-seed', (string) $seed, '--count', (string) $count, '--failures-out', $failures_path, '--max-failures', (string) ( $count * 32 ), '--lexbor-harness', $lexbor['harness'] ),
 		$timeout_ms
 	);
 	$summary = css_declaration_fuzz_summary( $process['stdout'] );
@@ -154,7 +166,7 @@ while ( $seed < $end_seed ) {
 		fwrite( STDERR, "chunk seed={$seed} count={$count}: worker crashed or timed out; isolating seeds\n" );
 		for ( $isolated = $seed; $isolated < $seed + $count; $isolated++ ) {
 			$single         = css_declaration_fuzz_run_php(
-				array( $worker_script, '--start-seed', (string) $isolated, '--count', '1', '--failures-out', $failures_path ),
+				array( $worker_script, '--start-seed', (string) $isolated, '--count', '1', '--failures-out', $failures_path, '--lexbor-harness', $lexbor['harness'] ),
 				max( 5000, (int) ( $timeout_ms / $count ) + 5000 )
 			);
 			$single_summary = css_declaration_fuzz_summary( $single['stdout'] );

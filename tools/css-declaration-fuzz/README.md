@@ -84,17 +84,56 @@ Every case, on the generated style:
   (invalid UTF-8 scrubbed, NUL as U+FFFD), and string and URL values appended
   to a declaration read back through `get_value_tokens()`.
 
+- `lexbor-*`: Lexbor reads the same tokens as `WP_CSS_Token_Processor` from the
+  generated style, the serializer output and every builder output. See below.
+
 The oracle compares tokens, declaration names, priorities and serialized values,
-not property-specific value semantics. It does not claim browser independence:
-the round-trip and builder checks compare the tokenizer with itself, so a
-decoding error the serializer and builder share with the tokenizer goes
-unnoticed. A browser or Lexbor differential would strengthen this.
+not property-specific value semantics. Only tokenizing has an independent
+oracle. The declaration traversal and mutation checks compare the style
+attribute processor with the generated model and with itself.
+
+## Lexbor oracle
+
+`lexbor/harness.c` tokenizes CSS with [Lexbor](https://github.com/lexbor/lexbor).
+Every tool here requires it. Build it from the current tip of Lexbor's `master`:
+
+```sh
+sh tools/css-declaration-fuzz/lexbor/build.sh
+```
+
+Run the script before each campaign: it fetches `master` and rebuilds when the
+commit changed. The runner resolves the binary once and passes it to every
+worker, so a rebuild does not affect a run in progress. `state.json` records the
+Lexbor commit. The runner exits before it creates any output when the harness is
+missing.
+
+The comparison covers token type, byte offset, byte length, decoded value, unit,
+numeric value (to a relative 1e-12), number sign and the integer or number flag.
+Lexbor does not report the `id` flag of a hash. Signatures are
+`lexbor-<what>-<field>-mismatch`, and `lexbor-<what>-harness-died` when Lexbor
+crashes or takes over five seconds.
+
+Four differences are known. They are counted in `state.json` under
+`operations`, and the rest of the input is still compared:
+
+| counter | input | Lexbor | WordPress |
+|---|---|---|---|
+| `lexborKnown.nonAsciiIdent` | a character that the [CSS Syntax draft](https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point) excludes from identifiers, such as `§` | a delim | part of an identifier, as in the [2021 rule](https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#ident-start-code-point) |
+| `lexborKnown.stringEndsInBackslash` | a string open at the end of input, ending in `\` | adds U+FFFD to the value | adds nothing, as the standard says |
+| `lexborKnown.urlAtEnd` | `url(` and any whitespace at the end of input | a function token | a URL token, as the standard says |
+| `lexborKnown.hyphenInvalidByte` | `-` and then some invalid UTF-8 | does not start an identifier | starts one, because the bytes decode to U+FFFD |
+
+For the first and last, the input is compared again with those characters
+replaced by permitted ones of the same byte length. WordPress must read the same
+token boundaries before and after. If the tokenizer adopts the draft's rule,
+that check fails, and `replace_excluded_characters()` is no longer needed.
 
 ## Usage
 
-Run the deterministic self-check:
+Build Lexbor, then run the deterministic self-check:
 
 ```sh
+sh tools/css-declaration-fuzz/lexbor/build.sh
 php tools/css-declaration-fuzz/tests/self-check.php
 ```
 
@@ -112,10 +151,11 @@ must be positive), `--duration-seconds N` (default 120; 0 means no time limit),
 chunk), `--output-dir DIR` and `--stop-on-failure`. The run stops at whichever
 of `--max-seeds` and `--duration-seconds` comes first. The runner has no lane
 option: run one runner per lane with disjoint seed ranges, each with its own
-output directory. One lane runs about 650 seeds per second on an Apple Silicon
+output directory. One lane runs about 600 seeds per second on an Apple Silicon
 Mac, so a 7200-second lane uses under 5,000,000 seeds:
 
 ```sh
+sh tools/css-declaration-fuzz/lexbor/build.sh
 run_id=run-$(date -u +%Y%m%d-%H%M%S)
 mkdir -p artifacts/css-declaration-fuzz/$run_id
 for lane in 1 2; do
@@ -131,7 +171,7 @@ wait
 
 Artifacts are written under `artifacts/css-declaration-fuzz/`:
 
-- `state.json` records the exact branch/SHA, counters, token types, operation
+- `state.json` records the exact branch/SHA, Lexbor commit, counters, token types, operation
   outcomes, and next seed;
 - `failures.ndjson` stores replayable failures with the style bytes base64
   encoded.

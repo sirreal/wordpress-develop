@@ -132,6 +132,7 @@ class TokenChecks {
 			$token_types[ $token->get_type() ] = ( $token_types[ $token->get_type() ] ?? 0 ) + 1;
 		}
 
+		LexborOracle::compare( $css, $tokens, $check, 'style', $operations );
 		self::check_completeness( $css, $tokens, $check );
 		$operations['tokenRoundtrip.checked'] = 1;
 		if ( ! empty( $tokens ) && ! end( $tokens )->is_complete_token() ) {
@@ -146,6 +147,8 @@ class TokenChecks {
 		if ( null === $reread ) {
 			return;
 		}
+
+		LexborOracle::compare( $serialized, $reread, $check, 'serialized', $operations );
 
 		$expected = self::parsed_view( $tokens );
 		$actual   = self::parsed_view( $reread );
@@ -238,11 +241,12 @@ class TokenChecks {
 		$expected = str_replace( "\0", "\u{FFFD}", wp_scrub_utf8( $value ) );
 		$detail   = array( 'valueBase64' => base64_encode( $value ), 'value' => printable_bytes( $value ) );
 
-		$expect = static function ( string $kind, string $css, array $want ) use ( $check, $detail ): void {
+		$expect = static function ( string $kind, string $css, array $want ) use ( $check, $detail, &$operations ): void {
 			$tokens = self::tokenize( $css, $check, 'builder-' . $kind );
 			if ( null === $tokens ) {
 				return;
 			}
+			LexborOracle::compare( $css, $tokens, $check, 'builder-' . $kind, $operations );
 			$got = array_map( array( self::class, 'describe' ), $tokens );
 			foreach ( $want as $index => $fields ) {
 				if ( ! isset( $got[ $index ] ) || array_intersect_key( $got[ $index ], $fields ) !== $fields ) {
