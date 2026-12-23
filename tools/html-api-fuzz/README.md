@@ -393,21 +393,31 @@ Each seed checks, in order, stopping at the first failing class:
 
 ## Generator Profiles
 
-The generator uses a structural HTML grammar with weighted profiles:
+The generator uses a structural HTML grammar with weighted profiles. Every
+profile except `text-fragment`, `deep-nesting` and `resource-stress` generates
+40% of its inputs from shallower trees with fewer attributes and less text,
+recorded as `generator:compact`.
+
 
 - `balanced`
-- `full-document` (includes occasional frameset documents, some with an
-  ignored RAWTEXT or RCDATA element, quirks-mode doctypes, and content after
-  `</html>`)
+- `full-document` (head metadata, `noscript` in the head, tokens between the
+  head and body, nested framesets with tokens after `</frameset>` and
+  `</html>`, ignored RAWTEXT and RCDATA elements in framesets, quirks-mode
+  doctypes, and content after `</html>`)
 - `body-fragment`
-- `tables`
+- `tables` (captions, column groups, sections and rows in and out of order,
+  implied rows, mismatched and stray end tags, and the tags a table accepts
+  between its parts)
 - `template` (some templates start with `<col>` and a RAWTEXT or RCDATA
-  element, which "in column group" ignores)
+  element, which "in column group" ignores, or with table parts, which select
+  the other table insertion modes)
 - `select` (option/optgroup nesting, select-ending elements such as `input`,
   `textarea` and `button`, nested selects, select-in-table)
 - `foreign-content` (MathML/SVG integration points, HTML breakout tags,
   `<font>` with and without breakout attributes, `annotation-xml` encoding
-  variants, CDATA sections in foreign content, case-mangled `foreignObject`)
+  variants, CDATA sections in foreign content, case-mangled `foreignObject`,
+  `mglyph` and `malignmark`, self-closing tags, `script` and `style` in foreign
+  content, and names whose case the parser adjusts)
 - `rawtext-rcdata` (script/style/iframe/noembed/noframes/xmp/noscript,
   title/textarea, occasional `plaintext`)
 - `text-fragment` (standalone terminal payloads, biased toward exact

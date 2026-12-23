@@ -308,7 +308,34 @@ $required_generator_features = array(
 	'foreign:cdata',
 	'foreign:case-mangled-name',
 	'plaintext',
+	'generator:compact',
+	'text:whitespace-only',
+	'tag:less-common',
+	'document-tag',
+	'scope-boundary',
+	'ruby',
+	'table:caption',
+	'table:caption-breaker',
+	'table:columns',
+	'table:gap',
+	'table:implied-row',
+	'table:late-part',
+	'template-table-mode',
+	'foreign:breakout-end-tag',
+	'foreign:children',
+	'foreign:self-closing',
 );
+$found_document_features = array_fill_keys( array( 'head:content', 'head:noscript', 'head:noscript-breaker', 'after-head', 'content-after-html', 'frameset', 'frameset:after-html', 'frameset-ignored-raw' ), false );
+for ( $seed = 1; $seed <= 512; ++$seed ) {
+	$generated = \HtmlApiFuzz\Generator::generate( $seed, 'full-document', \HtmlApiFuzz\Generator::MODE_FULL_DOCUMENT, 'mostly-valid', null );
+	foreach ( array_intersect( array_keys( $found_document_features ), $generated['parameters']['features'] ) as $feature ) {
+		$found_document_features[ $feature ] = true;
+	}
+}
+foreach ( $found_document_features as $feature => $found ) {
+	html_api_fuzz_smoke_assert( $found, "generated documents should cover {$feature}." );
+}
+
 $found_generator_features = array_fill_keys( $required_generator_features, false );
 $all_generator_features_found = false;
 foreach ( array( 'attributes-entities', 'rawtext-rcdata', 'text-fragment', 'incomplete-malformed', 'balanced', 'select', 'formatting-adoption', 'foreign-content' ) as $feature_profile ) {

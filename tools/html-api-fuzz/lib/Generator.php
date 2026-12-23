@@ -9,9 +9,12 @@ class Generator {
 	private $profile;
 	private $payload_policy;
 	private $features = array();
+	private $compact;
 
 	private $normal_tags = array( 'div', 'p', 'span', 'section', 'article', 'main', 'header', 'footer', 'a', 'b', 'i', 'em', 'strong', 'small', 'mark', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'h1', 'h2', 'h3', 'button', 'form', 'label', 'select', 'option' );
-	private $void_tags   = array( 'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr' );
+	private $less_common_tags = array( 'address', 'applet', 'aside', 'big', 'caption', 'center', 'colgroup', 'details', 'dialog', 'dir', 'fieldset', 'figcaption', 'figure', 'font', 'h4', 'h5', 'h6', 'hgroup', 'listing', 'marquee', 'menu', 'nav', 'nobr', 'object', 'optgroup', 'rb', 'rp', 'rt', 'rtc', 'ruby', 's', 'search', 'strike', 'sub', 'summary', 'sup', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'var' );
+	private $void_tags   = array( 'area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'image', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr' );
+	private $foreign_breakout_tags = array( 'b', 'big', 'blockquote', 'body', 'br', 'center', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'embed', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta', 'nobr', 'ol', 'p', 'pre', 'ruby', 's', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'table', 'tt', 'u', 'ul', 'var' );
 	private $raw_tags    = array( 'script', 'style', 'iframe', 'noembed', 'noframes', 'xmp', 'noscript' );
 	private $rcdata_tags = array( 'title', 'textarea' );
 	private $named_character_references = array( 'amp', 'AMP', 'lt', 'LT', 'gt', 'GT', 'quot', 'QUOT', 'apos', 'nbsp', 'copy', 'COPY', 'reg', 'not', 'notin', 'notinva', 'AElig', 'NotEqualTilde', 'CounterClockwiseContourIntegral', 'centerdot', 'divideontimes', 'ncaron', 'ngt', 'nGt' );
@@ -141,7 +144,7 @@ class Generator {
 			if ( null !== $fragment_context_override ) {
 				$fragment_context = $fragment_context_override;
 			} else {
-				$weights = array( 'body' => 240 );
+				$weights = array( 'body' => 1200 );
 				foreach ( self::fragment_contexts() as $context ) {
 					if ( 'body' !== $context ) {
 						$weights[ $context ] = 1;
@@ -199,6 +202,10 @@ class Generator {
 		$this->rng            = $rng;
 		$this->profile        = $profile;
 		$this->payload_policy = $payload_policy;
+		$this->compact        = ! in_array( $profile, array( 'text-fragment', 'deep-nesting', 'resource-stress' ), true ) && $rng->chance( 40 );
+		if ( $this->compact ) {
+			$this->mark_feature( 'generator:compact' );
+		}
 	}
 
 	private static function trim_to_max_bytes( string $html, int $max_input_bytes ): string {
@@ -227,6 +234,9 @@ class Generator {
 		if ( 'deep-nesting' === $this->profile ) {
 			return $this->rng->int( 8, 18 );
 		}
+		if ( $this->compact ) {
+			return $this->rng->int( 1, 3 );
+		}
 		if ( 'balanced' === $this->profile ) {
 			return $this->rng->int( 3, 5 );
 		}
@@ -239,15 +249,13 @@ class Generator {
 		$attrs   = $this->attrs();
 		$body_at = $this->attrs();
 
-		if ( $this->rng->chance( 4 ) ) {
-			$this->mark_feature( 'frameset' );
-			$frames = '<frame src="a"><frame' . $this->attrs() . '><noframes>' . $this->terminal_text( true ) . '</noframes>';
-			if ( $this->rng->chance( 50 ) ) {
-				// FRAMESET ignores every RAWTEXT and RCDATA start tag except NOFRAMES.
-				$this->mark_feature( 'frameset-ignored-raw' );
-				$frames .= $this->raw_element();
-			}
-			return $doctype . '<html' . $attrs . '>' . $head . '<frameset' . $this->attrs() . '>' . $frames . ( $this->rng->chance( 70 ) ? '</frameset>' : '' ) . ( $this->rng->chance( 40 ) ? $body : '' );
+		if ( $this->rng->chance( 7 ) ) {
+			return $doctype . '<html' . $attrs . '>' . $head . $this->frameset( 2 ) . $this->frameset_trailer() . ( $this->rng->chance( 15 ) ? $body : '' );
+		}
+
+		if ( $this->rng->chance( 20 ) ) {
+			$this->mark_feature( 'after-head' );
+			$head .= $this->rng->choice( array( $this->whitespace(), '<!--x-->', '<head>', '</head>', '</html>', '</br>', '<html>', '</template>' ) );
 		}
 
 		if ( $this->rng->chance( 20 ) ) {
@@ -257,10 +265,62 @@ class Generator {
 		$trailer = '';
 		if ( $this->rng->chance( 8 ) ) {
 			$this->mark_feature( 'content-after-html' );
-			$trailer = $this->rng->choice( array( $this->terminal_ascii( 6 ), '<!--x-->', '<div>tail</div>', '<!DOCTYPE html>' ) );
+			$trailer = $this->rng->choice( array( $this->terminal_ascii( 6 ), '<!--x-->', '<div>tail</div>', '<!DOCTYPE html>', '<html>', $this->whitespace() ) );
 		}
 
 		return $doctype . '<html' . $attrs . '>' . $head . '<body' . $body_at . '>' . $body . ( $this->rng->chance( 75 ) ? '</body></html>' . $trailer : '' );
+	}
+
+	private function frameset( int $depth ): string {
+		$this->mark_feature( 'frameset' );
+		$out = '';
+		for ( $i = $this->rng->int( 1, 4 ); $i > 0; $i-- ) {
+			switch ( $this->rng->weighted( array( 'frame' => 35, 'noframes' => 12, 'nested' => 15, 'whitespace' => 12, 'ignored-raw' => 12, 'ignored' => 14 ) ) ) {
+				case 'frame':
+					$out .= '<frame' . $this->attrs() . '>';
+					break;
+				case 'noframes':
+					$out .= '<noframes>' . $this->terminal_text( true ) . '</noframes>';
+					break;
+				case 'nested':
+					$out .= $depth > 0 ? $this->frameset( $depth - 1 ) : '<frame>';
+					break;
+				case 'whitespace':
+					$out .= $this->whitespace();
+					break;
+				case 'ignored-raw':
+					// FRAMESET ignores every RAWTEXT and RCDATA start tag except NOFRAMES.
+					$this->mark_feature( 'frameset-ignored-raw' );
+					$out .= $this->raw_element();
+					break;
+				default:
+					$out .= $this->rng->choice( array( '<html>', '<div>', '</div>', '</frame>', '</html>', '<!--x-->', '<!DOCTYPE html>' ) );
+			}
+		}
+		return '<frameset' . $this->attrs() . '>' . $out . ( $this->rng->chance( 80 ) ? '</frameset>' : '' );
+	}
+
+	/**
+	 * Tokens for "after frameset" and "after after frameset". Text other than
+	 * whitespace is unsupported in both.
+	 */
+	private function frameset_trailer(): string {
+		$tokens = static function ( Prng $rng ): string {
+			return $rng->choice( array( '<!--x-->', '<html>', '<noframes>x</noframes>', '<div>', '</div>', '<frame>', '<!DOCTYPE html>', "\n" ) );
+		};
+
+		$out = '';
+		while ( $this->rng->chance( 45 ) ) {
+			$out .= $tokens( $this->rng );
+		}
+		if ( $this->rng->chance( 60 ) ) {
+			$this->mark_feature( 'frameset:after-html' );
+			$out .= '</html>';
+			while ( $this->rng->chance( 45 ) ) {
+				$out .= $tokens( $this->rng );
+			}
+		}
+		return $out;
 	}
 
 	private function head_nodes(): string {
@@ -274,12 +334,52 @@ class Generator {
 		if ( $this->rng->chance( 25 ) ) {
 			$out .= '<template>' . $this->nodes( 2, 'body' ) . '</template>';
 		}
+		while ( $this->rng->chance( 40 ) ) {
+			$out .= $this->rng->chance( 35 ) ? $this->head_noscript() : $this->head_node();
+		}
 		return $out;
+	}
+
+	private function head_node(): string {
+		$this->mark_feature( 'head:content' );
+		switch ( $this->rng->weighted( array( 'void' => 40, 'raw' => 25, 'whitespace' => 15, 'comment' => 10, 'closer' => 10 ) ) ) {
+			case 'void':
+				return '<' . $this->rng->choice( array( 'base', 'basefont', 'bgsound', 'link', 'meta' ) ) . $this->attrs() . '>';
+			case 'raw':
+				$tag = $this->rng->choice( array( 'noframes', 'script', 'style' ) );
+				return '<' . $tag . $this->attrs() . '>' . $this->terminal_text( true ) . '</' . $tag . '>';
+			case 'whitespace':
+				return $this->whitespace();
+			case 'comment':
+				return $this->comment();
+			case 'closer':
+			default:
+				return '</' . $this->rng->choice( array( 'base', 'br', 'p', 'style', 'template', 'title' ) ) . '>';
+		}
+	}
+
+	/**
+	 * NOSCRIPT in HEAD contains parsed markup because scripting is disabled.
+	 * Anything outside its short list of allowed tags closes it and HEAD.
+	 */
+	private function head_noscript(): string {
+		$this->mark_feature( 'head:noscript' );
+		$out = '';
+		for ( $i = $this->rng->int( 0, 3 ); $i > 0; $i-- ) {
+			$out .= $this->head_node();
+		}
+		if ( $this->rng->chance( 25 ) ) {
+			$this->mark_feature( 'head:noscript-breaker' );
+			$out .= $this->rng->choice( array( '<head>', '<noscript>', '<html>', '<p>', '</br>', '</p>', 'x', '<title>t</title>' ) );
+		}
+		return '<noscript' . $this->attrs() . '>' . $out . ( $this->rng->chance( 85 ) ? '</noscript>' : '' );
 	}
 
 	private function nodes( int $depth, string $context ): string {
 		if ( 'deep-nesting' === $this->profile ) {
 			$count = $this->rng->int( 1, 2 );
+		} elseif ( $this->compact ) {
+			$count = $this->rng->int( 1, 3 );
 		} elseif ( $depth > 4 ) {
 			$count = $this->rng->int( 1, 3 );
 		} elseif ( $depth > 2 ) {
@@ -319,6 +419,8 @@ class Generator {
 			'reconstruction'  => 0,
 			'list-chain'      => 1,
 			'special-closers' => 1,
+			'document-tag'    => 1,
+			'scope-boundary'  => 1,
 			'weird-tag'       => 0,
 			'doctype'         => 2,
 			'bogus'           => 2,
@@ -374,13 +476,17 @@ class Generator {
 				return $this->raw_element();
 			case 'template':
 				$this->mark_feature( 'template' );
-				$column_group = '';
+				$leading = '';
 				if ( $this->rng->chance( 'template' === $this->profile ? 20 : 5 ) ) {
 					// A leading COL puts the template in "in column group", which ignores RAWTEXT and RCDATA start tags.
 					$this->mark_feature( 'template-column-group' );
-					$column_group = '<col' . $this->attrs() . '>' . $this->raw_element();
+					$leading = '<col' . $this->attrs() . '>' . $this->raw_element();
+				} elseif ( $this->rng->chance( 'template' === $this->profile ? 50 : 25 ) ) {
+					// The first start tag selects the template insertion mode.
+					$this->mark_feature( 'template-table-mode' );
+					$leading = $this->table_parts( $depth - 1 );
 				}
-				return '<template' . $this->attrs() . '>' . $column_group . $this->nodes( $depth - 1, 'body' ) . ( $this->rng->chance( 80 ) ? '</template>' : '' );
+				return '<template' . $this->attrs() . '>' . $leading . $this->nodes( $depth - 1, 'body' ) . ( $this->rng->chance( 80 ) ? '</template>' : '' );
 			case 'table':
 				return $this->table( $depth - 1 );
 			case 'select':
@@ -395,6 +501,10 @@ class Generator {
 				return $this->auto_closing_chain( $depth - 1 );
 			case 'special-closers':
 				return $this->special_closers();
+			case 'document-tag':
+				return $this->document_tag();
+			case 'scope-boundary':
+				return $this->scope_boundary( $depth - 1 );
 			case 'weird-tag':
 				return $this->weird_element( $depth - 1 );
 			case 'doctype':
@@ -699,29 +809,153 @@ class Generator {
 
 	private function table( int $depth ): string {
 		$this->mark_feature( 'table' );
-		$cells = '';
-		for ( $r = 0; $r < $this->rng->int( 1, 4 ); ++$r ) {
-			$row = '';
-			for ( $c = 0; $c < $this->rng->int( 1, 4 ); ++$c ) {
-				$cell_tag = $this->rng->choice( array( 'td', 'th' ) );
-				$row .= '<' . $cell_tag . $this->attrs() . '>' . $this->nodes( max( 0, $depth - 1 ), 'body' ) . ( $this->rng->chance( 80 ) ? '</' . $cell_tag . '>' : '' );
-			}
-			$cells .= '<tr' . $this->attrs() . '>' . $row . ( $this->rng->chance( 80 ) ? '</tr>' : '' );
-		}
-
-		$section = $this->rng->chance( 50 ) ? '<' . $this->rng->choice( array( 'tbody', 'thead', 'tfoot' ) ) . '>' . $cells . '</' . $this->rng->choice( array( 'tbody', 'thead', 'tfoot' ) ) . '>' : $cells;
-		$noise   = $this->rng->chance( 45 ) ? $this->terminal_text() . $this->element( max( 0, $depth - 1 ) ) : '';
+		$noise = $this->rng->chance( 15 ) ? $this->terminal_text() . $this->element( max( 0, $depth - 1 ) ) : '';
 		if ( '' !== $noise ) {
 			$this->mark_feature( 'foster-parenting-candidate' );
 		}
-		return '<table' . $this->attrs() . '>' . $noise . $section . ( $this->rng->chance( 82 ) ? '</table>' : '' );
+		return '<table' . $this->attrs() . '>' . $noise . $this->table_parts( $depth ) . ( $this->rng->chance( 82 ) ? '</table>' : '' );
+	}
+
+	/**
+	 * Children of TABLE, in and out of order. Tags that TABLE, a section or a
+	 * row accepts without foster parenting appear between the parts.
+	 */
+	private function table_parts( int $depth ): string {
+		$out = '';
+		if ( $this->rng->chance( 20 ) ) {
+			$out .= $this->table_caption( $depth ) . $this->table_gap();
+		}
+		if ( $this->rng->chance( 20 ) ) {
+			$out .= $this->table_columns() . $this->table_gap();
+		}
+
+		for ( $i = $this->rng->int( 1, 2 ); $i > 0; $i-- ) {
+			$section = $this->rng->chance( 50 ) ? $this->rng->choice( array( 'tbody', 'thead', 'tfoot' ) ) : '';
+			$rows    = '';
+			for ( $r = $this->rng->int( 1, 3 ); $r > 0; $r-- ) {
+				$rows .= $this->table_row( $depth ) . $this->table_gap();
+			}
+			if ( '' === $section ) {
+				$out .= $rows;
+				continue;
+			}
+			$out .= '<' . $section . $this->attrs() . '>' . $this->table_gap() . $rows;
+			if ( $this->rng->chance( 80 ) ) {
+				$out .= '</' . ( $this->rng->chance( 85 ) ? $section : $this->rng->choice( array( 'tbody', 'thead', 'tfoot' ) ) ) . '>';
+			}
+		}
+
+		if ( $this->rng->chance( 10 ) ) {
+			$this->mark_feature( 'table:late-part' );
+			$out .= $this->rng->chance( 50 ) ? $this->table_caption( $depth ) : $this->table_columns();
+		}
+		return $out;
+	}
+
+	private function table_row( int $depth ): string {
+		$cells = '';
+		for ( $c = $this->rng->int( 1, 3 ); $c > 0; $c-- ) {
+			$tag    = $this->rng->choice( array( 'td', 'th' ) );
+			$cells .= '<' . $tag . $this->attrs() . '>' . $this->nodes( max( 0, $depth - 1 ), 'body' );
+			if ( $this->rng->chance( 80 ) ) {
+				$cells .= '</' . ( $this->rng->chance( 90 ) ? $tag : $this->rng->choice( array( 'td', 'th' ) ) ) . '>' . $this->table_gap();
+			}
+		}
+		if ( $this->rng->chance( 10 ) ) {
+			$this->mark_feature( 'table:implied-row' );
+			return $cells;
+		}
+		return '<tr' . $this->attrs() . '>' . $this->table_gap() . $cells . ( $this->rng->chance( 80 ) ? '</tr>' : '' );
+	}
+
+	private function table_caption( int $depth ): string {
+		$this->mark_feature( 'table:caption' );
+		$breaker = '';
+		if ( $this->rng->chance( 35 ) ) {
+			$this->mark_feature( 'table:caption-breaker' );
+			$breaker = $this->rng->choice( array( '<caption>', '<col>', '<colgroup>', '<tbody>', '<td>', '<tfoot>', '<th>', '<thead>', '<tr>', '</body>', '</col>', '</colgroup>', '</html>', '</table>', '</tbody>', '</td>', '</tfoot>', '</th>', '</thead>', '</tr>' ) );
+		}
+		return '<caption' . $this->attrs() . '>' . $this->nodes( max( 0, $depth - 1 ), 'body' ) . $breaker . ( $this->rng->chance( 75 ) ? '</caption>' : '' );
+	}
+
+	private function table_columns(): string {
+		$this->mark_feature( 'table:columns' );
+		$columns = '';
+		for ( $i = $this->rng->int( 0, 3 ); $i > 0; $i-- ) {
+			$columns .= $this->rng->choice( array( '<col' . $this->attrs() . '>', $this->whitespace(), '<!--x-->', '<template>x</template>', '</col>', '<html>' ) );
+		}
+		if ( $this->rng->chance( 25 ) ) {
+			return '<col' . $this->attrs() . '>' . $columns;
+		}
+		return '<colgroup' . $this->attrs() . '>' . $columns . ( $this->rng->chance( 75 ) ? '</colgroup>' : '' );
+	}
+
+	private function table_gap(): string {
+		if ( ! $this->rng->chance( 30 ) ) {
+			return '';
+		}
+		$this->mark_feature( 'table:gap' );
+		switch ( $this->rng->weighted( array( 'whitespace' => 35, 'closer' => 25, 'allowed' => 30, 'form' => 10 ) ) ) {
+			case 'whitespace':
+				return $this->whitespace();
+			case 'closer':
+				return '</' . $this->rng->choice( array( 'body', 'caption', 'col', 'colgroup', 'html', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr' ) ) . '>';
+			case 'form':
+				return '<form' . $this->attrs() . '>' . ( $this->rng->chance( 50 ) ? '</form>' : '' );
+			case 'allowed':
+			default:
+				return $this->rng->choice( array( '<input type="hidden">', '<input type=HiDDen>', '<script>x</script>', '<style>x</style>', '<template>x</template>', '<!--x-->', '<html>', '<!DOCTYPE html>', "\0" ) );
+		}
+	}
+
+	private function whitespace(): string {
+		return $this->rng->choice( array( ' ', "\n", "\t", "\f", "\r\n", " \n\t " ) );
+	}
+
+	/**
+	 * A stray document-level tag. HTML and BODY rarely have attributes here
+	 * because WordPress drops the attributes of a repeated HTML or BODY tag,
+	 * and a known failure would replace every other result for the input.
+	 */
+	private function document_tag(): string {
+		$this->mark_feature( 'document-tag' );
+		$tag = $this->rng->choice( array( 'html', 'body', 'head', 'frameset' ) );
+		if ( $this->rng->chance( 25 ) ) {
+			return '</' . $tag . '>';
+		}
+		return '<' . $tag . ( $this->rng->chance( 5 ) ? $this->attrs() : '' ) . '>';
+	}
+
+	/**
+	 * APPLET, MARQUEE and OBJECT add a marker to the active formatting elements
+	 * and end every element scope. RUBY closes its own implied end tags.
+	 */
+	private function scope_boundary( int $depth ): string {
+		$this->mark_feature( 'scope-boundary' );
+		if ( $this->rng->chance( 30 ) ) {
+			$this->mark_feature( 'ruby' );
+			$out = '';
+			for ( $i = $this->rng->int( 2, 5 ); $i > 0; $i-- ) {
+				$tag  = $this->rng->choice( array( 'rb', 'rp', 'rt', 'rtc' ) );
+				$out .= '<' . $tag . '>' . $this->terminal_ascii( 2 ) . ( $this->rng->chance( 25 ) ? '</' . $tag . '>' : '' );
+			}
+			return '<ruby>' . $out . ( $this->rng->chance( 75 ) ? '</ruby>' : '' );
+		}
+
+		$boundary = $this->rng->choice( array( 'applet', 'marquee', 'object' ) );
+		$outer    = $this->rng->choice( array( 'a', 'b', 'button', 'font', 'form', 'h1', 'li', 'nobr', 'p' ) );
+		$inner    = $this->rng->chance( 50 ) ? $this->nodes( max( 0, $depth - 1 ), 'body' ) : '<' . $this->formatting_tag_name() . '>x';
+		return "<{$outer}><{$boundary}>{$inner}</{$outer}>" . ( $this->rng->chance( 75 ) ? "</{$boundary}>" : '' ) . $this->terminal_ascii( 2 ) . "</{$outer}>";
 	}
 
 	private function foreign( int $depth ): string {
 		$this->mark_feature( 'foreign-content' );
 
-		if ( $this->rng->chance( 18 ) ) {
+		if ( $this->rng->chance( 25 ) ) {
 			return $this->foreign_breakout( $depth );
+		}
+		if ( $this->rng->chance( 35 ) ) {
+			return $this->foreign_children( $depth );
 		}
 
 		if ( $this->rng->chance( 50 ) ) {
@@ -774,9 +1008,13 @@ class Generator {
 	private function foreign_breakout( int $depth ): string {
 		$this->mark_feature( 'foreign:breakout' );
 		$root = $this->rng->chance( 50 ) ? 'svg' : 'math';
-		switch ( $this->rng->int( 1, 4 ) ) {
+		switch ( $this->rng->int( 1, 5 ) ) {
+			case 5:
+				// Of all end tags, only BR and P leave foreign content.
+				$this->mark_feature( 'foreign:breakout-end-tag' );
+				return '<' . $root . '><g>' . $this->terminal_ascii( 3 ) . $this->rng->choice( array( '</br>', '</p>' ) ) . $this->terminal_ascii( 3 );
 			case 1:
-				$breaker = $this->rng->choice( array( 'div', 'p', 'table', 'ul', 'h1', 'blockquote', 'body', 'br', 'center', 'dl', 'pre' ) );
+				$breaker = $this->rng->choice( $this->foreign_breakout_tags );
 				$this->mark_feature( 'foreign:breakout-tag' );
 				return '<' . $root . '><g>' . $this->terminal_ascii( 3 ) . '<' . $breaker . '>' . $this->nodes( max( 0, $depth - 1 ), 'body' ) . ( $this->rng->chance( 50 ) ? '</' . $breaker . '>' : '' );
 			case 2:
@@ -790,6 +1028,48 @@ class Generator {
 				$this->mark_feature( 'foreign:breakout-closer' );
 				return '<' . $root . '><g>' . $this->terminal_ascii( 3 ) . '</' . $root . '>' . $this->terminal_ascii( 3 );
 		}
+	}
+
+	/**
+	 * SVG and MathML children: integration points, self-closing tags, SCRIPT
+	 * and STYLE, which contain markup here, and names whose case is adjusted.
+	 */
+	private function foreign_children( int $depth ): string {
+		$this->mark_feature( 'foreign:children' );
+		$root  = $this->rng->chance( 50 ) ? 'svg' : 'math';
+		$names = 'svg' === $root
+			? array( 'desc', 'title', 'foreignObject', 'g', 'path', 'script', 'style', 'textarea', 'template', 'clippath', 'LINEARGRADIENT', 'feGaussianBlur', 'textpath', 'math', 'svg', 'mi', 'annotation-xml' )
+			: array( 'mi', 'mo', 'mn', 'ms', 'mtext', 'mglyph', 'malignmark', 'annotation-xml', 'mrow', 'script', 'style', 'svg', 'math', 'title', 'desc' );
+		$attrs = 'svg' === $root
+			? array( ' viewbox="0"', ' VIEWBOX="0"', ' preserveaspectratio=x', ' gradienttransform', ' attributename="a"', ' xlink:href="#"', ' xml:lang=en', ' xmlns="x"', ' xmlns:xlink="x"', ' definitionurl=x' )
+			: array( ' definitionurl="x"', ' DEFINITIONURL=x', ' xlink:type=simple', ' xml:space=preserve', ' xmlns:xlink=x', ' viewbox=0', ' color=red' );
+
+		$out = '';
+		for ( $i = $this->rng->int( 1, 4 ); $i > 0; $i-- ) {
+			$tag  = $this->rng->choice( $names );
+			$attr = $this->rng->chance( 40 ) ? $this->rng->choice( $attrs ) : '';
+			if ( $this->rng->chance( 25 ) ) {
+				$this->mark_feature( 'foreign:self-closing' );
+				$out .= '<' . $tag . $attr . '/>';
+				continue;
+			}
+			switch ( $this->rng->weighted( array( 'text' => 35, 'child' => 35, 'nodes' => 20, 'null' => 10 ) ) ) {
+				case 'child':
+					$child = $this->rng->choice( $this->rng->chance( 50 ) ? $names : array( 'mglyph', 'malignmark', 'b', 'p', 'svg', 'math', 'table' ) );
+					$inner = '<' . $child . ( $this->rng->chance( 40 ) ? '/>' : '>' ) . $this->terminal_ascii( 2 );
+					break;
+				case 'nodes':
+					$inner = $this->nodes( max( 0, $depth - 1 ), 'body' );
+					break;
+				case 'null':
+					$inner = $this->rng->choice( array( "\0", " \0 ", "a\0", "<![CDATA[\0]]>" ) );
+					break;
+				default:
+					$inner = $this->terminal_ascii( 3 );
+			}
+			$out .= '<' . $tag . $attr . '>' . $inner . ( $this->rng->chance( 75 ) ? '</' . $tag . '>' : '' );
+		}
+		return '<' . $root . ( $this->rng->chance( 40 ) ? $this->rng->choice( $attrs ) : '' ) . '>' . $out . ( $this->rng->chance( 80 ) ? '</' . $root . '>' : '' );
 	}
 
 	private function raw_element(): string {
@@ -819,6 +1099,10 @@ class Generator {
 		}
 		if ( $this->rng->chance( 12 ) ) {
 			return $this->custom_name();
+		}
+		if ( $this->rng->chance( 30 ) ) {
+			$this->mark_feature( 'tag:less-common' );
+			return $this->rng->choice( $this->less_common_tags );
 		}
 		return $this->rng->choice( $this->normal_tags );
 	}
@@ -892,7 +1176,7 @@ class Generator {
 	}
 
 	private function attrs(): string {
-		$count = 'attributes-entities' === $this->profile ? $this->rng->int( 1, 8 ) : $this->rng->int( 0, 4 );
+		$count = 'attributes-entities' === $this->profile ? $this->rng->int( 1, 8 ) : $this->rng->int( 0, $this->compact ? 1 : 4 );
 		$out   = '';
 		$weird_attr_chance = 'attributes-entities' === $this->profile ? 28 : ( 'incomplete-malformed' === $this->profile ? 18 : 0 );
 		$seen_names = array();
@@ -1126,8 +1410,13 @@ class Generator {
 	}
 
 	private function terminal_text( bool $raw = false ): string {
+		if ( ! $raw && $this->rng->chance( 8 ) ) {
+			$this->mark_feature( 'text:whitespace-only' );
+			return $this->whitespace();
+		}
+
 		$parts = array();
-		$count = $this->rng->int( 1, 5 );
+		$count = $this->rng->int( 1, $this->compact ? 2 : 5 );
 		for ( $i = 0; $i < $count; ++$i ) {
 			$parts[] = $this->terminal_payload();
 			if ( ! $raw && $this->rng->chance( 35 ) ) {
@@ -1211,7 +1500,7 @@ class Generator {
 		}
 
 		$this->mark_feature( 'payload:medium-ascii' );
-		return $this->rng->int( 11, 96 );
+		return $this->rng->int( 11, $this->compact ? 24 : 96 );
 	}
 
 	private function payload_weights(): array {
