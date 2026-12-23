@@ -63,7 +63,7 @@ function seeded_defects_corpus_trees(): string {
 	foreach ( Corpus::entries() as $entry ) {
 		foreach ( Generator::modes() as $mode ) {
 			$rendered = TreeRenderer::render_wordpress( $entry['data'], $mode );
-			$trees   .= sha1( $rendered['status'] . ( $rendered['tree'] ?? '' ) ) . "\n";
+			$trees   .= $rendered['status'] . ' ' . sha1( $rendered['tree'] ?? '' ) . "\n";
 		}
 	}
 	return $trees;
@@ -135,13 +135,27 @@ if ( null !== $worker ) {
 		HtmlApiBootstrap::load( $directory );
 		$baseline = unserialize( file_get_contents( "{$output_dir}/baseline.ser" ), array( 'allowed_classes' => false ) );
 		$cache    = new CachedOracleRenderer( $oracle, $baseline['oracle'] );
+		$changed  = array_diff_assoc( explode( "\n", seeded_defects_corpus_trees() ), explode( "\n", $baseline['trees'] ) );
 		$report   = array(
-			'corpusChanged' => count( array_diff_assoc( explode( "\n", seeded_defects_corpus_trees() ), explode( "\n", $baseline['trees'] ) ) ),
+			'corpusChanged' => count( $changed ),
+			'corpusWrong'   => count( preg_grep( '/^ok /', $changed ) ),
 			'caught'        => array(),
 			'statusOnly'    => 0,
 			'seedsRun'      => 0,
 		);
+		$running_seed = null;
+		register_shutdown_function(
+			static function () use ( &$running_seed, &$report, $output_dir, $worker ) {
+				if ( null !== $running_seed ) {
+					$report['caught'][ $running_seed ] = 'no-result';
+					file_put_contents( "{$output_dir}/{$worker}.ser", serialize( $report ) );
+				}
+			}
+		);
 		foreach ( $baseline['outcomes'] as $seed => $expected ) {
+			// A defect can make the parser loop forever or exhaust the memory limit.
+			set_time_limit( 10 );
+			$running_seed = $seed;
 			++$report['seedsRun'];
 			$actual = seeded_defects_evaluate( $seed, $settings, $cache, $expected['tree'] );
 			if ( null === $actual ) {
@@ -156,6 +170,7 @@ if ( null !== $worker ) {
 				++$report['statusOnly'];
 			}
 		}
+		$running_seed = null;
 	}
 	file_put_contents( "{$output_dir}/{$worker}.ser", serialize( $report ) );
 	exit( 0 );
@@ -231,8 +246,8 @@ foreach ( array_keys( $defects ) as $name ) {
 	$rows[ $name ] = $report + array( 'rate' => 1000 * count( $report['caught'] ) / $report['seedsRun'] );
 }
 uasort( $rows, static function ( $a, $b ) { return $a['rate'] <=> $b['rate']; } );
-printf( "%-32s %10s %10s %12s %14s\n", 'defect', 'per 1000', 'first seed', 'status only', 'corpus trees' );
+printf( "%-32s %10s %10s %12s %14s %14s\n", 'defect', 'per 1000', 'first seed', 'status only', 'corpus changed', 'and complete' );
 foreach ( $rows as $name => $row ) {
-	printf( "%-32s %10.1f %10s %12d %14d\n", $name, $row['rate'], array_key_first( $row['caught'] ) ?? '-', $row['statusOnly'], $row['corpusChanged'] );
+	printf( "%-32s %10.1f %10s %12d %14d %14d\n", $name, $row['rate'], array_key_first( $row['caught'] ) ?? '-', $row['statusOnly'], $row['corpusChanged'], $row['corpusWrong'] );
 }
 printf( "Caught %d of %d.\n", count( array_filter( array_column( $rows, 'caught' ) ) ), count( $rows ) );

@@ -93,4 +93,18 @@ return array(
 	'reference-attribute-digit'     => array( $decoder, 'function read_character_reference(', '( $follower_byte >= 0x30 && $follower_byte <= 0x39 ) ||', '' ),
 	'reference-leading-zeros'       => array( $decoder, 'function read_character_reference(', "strspn( \$text, '0', \$digits_at )", '0' ),
 	'reference-no-semicolon'        => array( $decoder, 'function read_character_reference(', "\$has_semicolon = \$after_digits < \$length && ';' === \$text[ \$after_digits ];", "\$has_semicolon = true;" ),
+
+	// Added after the generator was tuned for the defects above.
+	'implied-end-dt'                => array( $processor, 'function generate_implied_end_tags(', "'DT',", '' ),
+	'special-plaintext'             => array( $processor, 'function is_special(', "'SUMMARY' === \$tag_name ||", '' ),
+	'body-heading-h6'               => array( $processor, "case '+H1':", "case '+H6':", "case '+NONE':" ),
+	'xmp-closes-p'                  => array( $processor, "case '+XMP':", "if ( \$this->state->stack_of_open_elements->has_p_in_button_scope() )", 'if ( false )' ),
+	'mathml-text-mo'                => array( $processor, 'function is_mathml_integration_point()', "'MO' === \$tag_name", 'false' ),
+	'foreign-breakout-tt'           => array( $processor, 'function step_in_foreign_content()', "case '+TT':", "case '+NONE':" ),
+	'svg-tag-merge-node'            => array( $tag, 'function get_qualified_tag_name()', "case 'femergenode':", "case 'none':" ),
+	'svg-attribute-gradient-units'  => array( $tag, 'function get_qualified_attribute_name(', "case 'gradientunits':", "case 'none':" ),
+	'table-scope-html-th'           => array( $processor, 'function step_in_row()', "case '+TH':", "case '+NONE':" ),
+	'foreign-self-closing-pop'      => array( $processor, 'function step_in_foreign_content()', 'if ( $this->state->current_token->has_self_closing_flag )', 'if ( false )' ),
+	'reference-hex-upper'           => array( $decoder, 'function read_character_reference(', "|| 'X' === \$text[ \$digits_at ]", '' ),
+	'button-scope-pop-foreign'      => array( $open, 'function after_element_pop(', "case 'svg FOREIGNOBJECT':", "case 'svg NONE':" ),
 );
