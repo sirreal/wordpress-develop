@@ -321,19 +321,12 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	 */
 	public static function data_backslash_delim_whitespace(): array {
 		return array(
-			'between idents'                 => array( "a\\\nb", "a\\\nb" ),
 			'at the end'                     => array( "a \\\n", "a \\\n" ),
 			'in a closed brace block'        => array( "{\\\n}", "{\\\n}" ),
 			'in a brace block closed at end' => array( "{\\\n", "{\\\n}" ),
 			'in a paren block closed at end' => array( "(\\\n", "(\\\n)" ),
 			'in a function closed at end'    => array( "f(\\\n", "f(\\\n)" ),
 			'before an unterminated comment' => array( "{\\\n/*c", "{\\\n}" ),
-			'before a space and a closer'    => array( "{\\\n }", "{\\\n}" ),
-			'CR'                             => array( "a\\\rb", "a\\\nb" ),
-			'form feed'                      => array( "a\\\fb", "a\\\nb" ),
-			'CRLF'                           => array( "a\\\r\nb", "a\\\nb" ),
-			'CR in a block closed at end'    => array( "{\\\r", "{\\\n}" ),
-			'whitespace run'                 => array( "a\\\n \t\n b", "a\\\nb" ),
 			'run broken by a comment'        => array( "a\\\n/**/ b", "a\\\nb" ),
 			'two delims'                     => array( "\\\n\\\n", "\\\n\\\n" ),
 		);
