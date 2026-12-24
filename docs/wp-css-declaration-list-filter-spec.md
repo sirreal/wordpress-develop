@@ -52,14 +52,23 @@ U+FFFD, as it does in a browser.
 ## Parsing Model
 
 The filter sees only what the processor exposes as a declaration. Text the
-processor skips is never checked and never emitted. This includes items with no
-colon, at-rules, and declarations whose value contains a bad string, a bad URL,
-an unmatched closing token, a top-level `!`, or a `{}` block mixed with other
-tokens in a non-custom property. The processor's specification, "Invalid
-Fragments", defines this and the splitting rule for a stray `}`.
+processor skips is never checked and never emitted. This includes an item with
+no colon in a list that has one, at-rules, and declarations whose value contains
+a bad string, a bad URL, an unmatched closing token, a top-level `!`, or a `{}`
+block mixed with other tokens in a non-custom property. The processor's
+specification, "Invalid Fragments", defines this and the splitting rule for a
+stray `}`.
 
 Consequence: the filter never has to judge malformed CSS. A declaration either
 parses as CSS or is not there.
+
+Text with no `:` anywhere is one value, such as `800px`. Core and plugins
+filter a value this way before they write it after a property name. The filter
+puts a property name before the text, checks it as the value of a non-custom
+property, and returns the value without the name. The allowed list is not
+consulted, because no property is named. A value whose result has a `:`, from
+an escape in a string or URL, is rejected: a second pass would read it as a
+declaration list.
 
 ## Value Access
 
@@ -198,14 +207,11 @@ Properties of the output:
 
 ## Callers
 
-`WP_Style_Engine_CSS_Declarations::filter_declaration()` and
-`get_block_wrapper_attributes()` are unchanged: the filter's separators are the
-ones they expect. Two callers are adapted:
+`WP_Style_Engine_CSS_Declarations::filter_declaration()`,
+`get_block_wrapper_attributes()` and `wp_get_layout_style()` are unchanged:
+the filter's separators are the ones they expect, and a value such as `800px`
+is filtered as a value. One caller is adapted:
 
-- `wp_get_layout_style()` filtered a bare value such as `800px`, which the
-  legacy function passed through and this filter drops as an item with no
-  colon. It now filters `max-width:` plus the value and keeps the value of the
-  result.
 - `WP_Theme_JSON::is_safe_css_declaration()` keeps the legacy behavior: it
   adds a `wp_kses_force_legacy_css_parser` callback that returns `true` for
   its own call and removes it afterward.
@@ -245,8 +251,7 @@ Intended:
   rejected the filter functions, except `hue-rotate()`, which passed because
   its pattern for `rotate(` matched inside the name.
 - A declaration CSS would drop is dropped, even when the legacy function kept
-  its text. This includes an item with no colon, which the legacy function
-  passed through unchecked.
+  its text. This includes an item with no colon in a list that has one.
 - Escapes are accepted, decoded for the checks, and re-escaped in the output.
 - A `\0` escape decodes to U+FFFD instead of being deleted from the text.
 - A control character delimiter rejects its declaration. The legacy function

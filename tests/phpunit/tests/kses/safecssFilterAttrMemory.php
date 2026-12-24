@@ -86,8 +86,8 @@ class Tests_Kses_SafecssFilterAttrMemory extends WP_UnitTestCase {
 	 */
 	public static function data_large_styles(): array {
 		return array(
-			// 300 KB of `a `: one long run of tokens that forms no declaration, so nothing is kept.
-			'300 KB of tokens and no declarations' => array( '', 'a ', 150000, '' ),
+			// 300 KB of `a ` after a `:`: one long run of tokens that forms no declaration, so nothing is kept.
+			'300 KB of tokens and no declarations' => array( ': ', 'a ', 150000, '' ),
 			// The processor stops at the 10,001st open block and the filter rejects the whole style.
 			'one declaration with 100,000 unclosed ( blocks' => array( 'max-width:', '(', 100000, '' ),
 			// 300 KB of `a:b; `: 60,000 short declarations of a property that is not allowed, so all are dropped.
