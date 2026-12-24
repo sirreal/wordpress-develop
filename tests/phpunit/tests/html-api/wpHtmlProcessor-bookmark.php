@@ -83,6 +83,58 @@ class Tests_HtmlApi_WpHtmlProcessor_Bookmark extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @expectedIncorrectUsage WP_HTML_Processor::seek
+	 */
+	public function test_seek_to_missing_bookmark_preserves_position() {
+		$processor = WP_HTML_Processor::create_fragment( '<div><span>' );
+		$processor->next_tag( 'DIV' );
+
+		$this->assertFalse( $processor->seek( 'missing' ) );
+		$this->assertSame( 'DIV', $processor->get_tag() );
+		$this->assertTrue( $processor->next_tag() );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV', 'SPAN' ), $processor->get_breadcrumbs() );
+	}
+
+	/**
+	 * @expectedIncorrectUsage WP_HTML_Processor::seek
+	 */
+	public function test_seek_past_limit_preserves_position() {
+		$subclass  = new class('', WP_HTML_Processor::CONSTRUCTOR_UNLOCK_CODE) extends WP_HTML_Processor {
+			const MAX_SEEK_OPS = 1;
+		};
+		$processor = $subclass::create_fragment( '<div><span><img>' );
+		$processor->next_tag( 'DIV' );
+		$processor->set_bookmark( 'div' );
+		$processor->next_tag( 'SPAN' );
+		$this->assertTrue( $processor->seek( 'div' ) );
+		$processor->next_tag( 'SPAN' );
+
+		$this->assertFalse( $processor->seek( 'div' ) );
+		$this->assertSame( 'SPAN', $processor->get_tag() );
+		$this->assertTrue( $processor->next_tag() );
+		$this->assertSame( array( 'HTML', 'BODY', 'DIV', 'SPAN', 'IMG' ), $processor->get_breadcrumbs() );
+	}
+
+	/**
+	 * @expectedIncorrectUsage WP_HTML_Tag_Processor::set_bookmark
+	 */
+	public function test_seek_after_parser_error_preserves_state() {
+		$subclass  = new class('', WP_HTML_Processor::CONSTRUCTOR_UNLOCK_CODE) extends WP_HTML_Processor {
+			const MAX_BOOKMARKS = 8;
+		};
+		$processor = $subclass::create_fragment( str_repeat( '<div>', 10 ) );
+		$processor->next_tag();
+		$this->assertTrue( $processor->set_bookmark( 'first' ) );
+		$this->assertFalse( $processor->next_tag( 'SPAN' ) );
+		$this->assertSame( WP_HTML_Processor::ERROR_EXCEEDED_MAX_BOOKMARKS, $processor->get_last_error() );
+		$breadcrumbs = $processor->get_breadcrumbs();
+
+		$this->assertFalse( $processor->seek( 'first' ) );
+		$this->assertSame( $breadcrumbs, $processor->get_breadcrumbs() );
+		$this->assertSame( WP_HTML_Processor::ERROR_EXCEEDED_MAX_BOOKMARKS, $processor->get_last_error() );
+	}
+
+	/**
 	 * Ensure the parsing namespace is handled when seeking from foreign content.
 	 *
 	 * @dataProvider data_processor_constructors

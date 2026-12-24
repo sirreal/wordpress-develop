@@ -5579,6 +5579,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 	 * @return bool Whether the internal cursor was successfully moved to the bookmark's location.
 	 */
 	public function seek( $bookmark_name ): bool {
+		if ( isset( $this->last_error ) ) {
+			return false;
+		}
+
+		if ( ! $this->has_bookmark( $bookmark_name ) ) {
+			_doing_it_wrong( __METHOD__, __( 'Unknown bookmark name.' ), '7.3.0' );
+			return false;
+		}
+
 		// Flush any pending updates to the document before beginning.
 		$this->get_updated_html();
 
@@ -5619,6 +5628,15 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 		 * and computation time.
 		 */
 		if ( 'backward' === $direction ) {
+			// Only backward seeks count against the Tag Processor's seek limit.
+			if ( $this->seek_count >= static::MAX_SEEK_OPS ) {
+				_doing_it_wrong(
+					__METHOD__,
+					__( 'Too many calls to seek() - this can lead to performance issues.' ),
+					'7.3.0'
+				);
+				return false;
+			}
 
 			/*
 			 * When moving backward, stateful stacks should be cleared.
@@ -5654,7 +5672,7 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 				$this->breadcrumbs           = array();
 
 				$this->bookmarks['initial'] = new WP_HTML_Span( 0, 0 );
-				parent::seek( 'initial' );
+				$did_seek                   = parent::seek( 'initial' );
 				unset( $this->bookmarks['initial'] );
 			} else {
 
@@ -5684,7 +5702,11 @@ class WP_HTML_Processor extends WP_HTML_Tag_Processor {
 
 				$this->reset_insertion_mode_appropriately();
 				$this->breadcrumbs = array_slice( $this->breadcrumbs, 0, 2 );
-				parent::seek( $this->context_node->bookmark_name );
+				$did_seek          = parent::seek( $this->context_node->bookmark_name );
+			}
+
+			if ( ! $did_seek ) {
+				return false;
 			}
 		}
 
