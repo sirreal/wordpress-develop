@@ -897,7 +897,7 @@ class Tests_HtmlApi_WpHtmlStyleAttributeProcessor extends WP_UnitTestCase {
 			'escaped ident'                 => array( '\\66 oo', 'foo' ),
 			'double-quoted string'          => array( '"a"', "'a'" ),
 			'control character in a string' => array( "\"a\x01b\"", "'a\\1 b'" ),
-			'url with spaces and ampersand' => array( 'url( a&b )', 'url(a\\26 b)' ),
+			'url with spaces and ampersand' => array( 'url( a&b )', 'url(a&b)' ),
 			'non-ident code point in ident' => array( "a\u{A0}b", 'a\\a0 b' ),
 		);
 	}

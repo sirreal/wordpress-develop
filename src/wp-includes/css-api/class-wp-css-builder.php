@@ -52,40 +52,18 @@ class WP_CSS_Builder {
 	 * @return string Quoted CSS string.
 	 */
 	public static function string( string $value ): string {
-		$value  = wp_scrub_utf8( $value );
-		$result = '';
-		$length = strlen( $value );
-
-		for ( $i = 0; $i < $length; $i++ ) {
-			$byte = ord( $value[ $i ] );
-
-			// CSS preprocessing replaces NULL with U+FFFD.
-			if ( 0x00 === $byte ) {
-				$result .= "\u{FFFD}";
-				continue;
-			}
-
-			if (
-				$byte < 0x20 ||
-				0x7F === $byte ||
-				false !== strpos( '"\'\\<>&,;{}', $value[ $i ] )
-			) {
-				$result .= sprintf( '\\%x ', $byte );
-				continue;
-			}
-
-			$result .= $value[ $i ];
-		}
-
-		return "'{$result}'";
+		return "'" . self::escape_text( $value, '"\'\\<>&,;{}' ) . "'";
 	}
 
 	/**
 	 * Writes a URL as a CSS `url()` function holding a quoted string.
 	 *
-	 * The URL is written as string() writes it. It is not validated or
-	 * sanitized; pass it through esc_url() or sanitize_url() first when it
-	 * comes from input.
+	 * The URL is written as string() writes it, except for `,` and `&`, which
+	 * are common in URLs. A `,` is written as it is. A `&` is written as it is
+	 * unless HTML would read a character reference there in an attribute.
+	 *
+	 * The URL is not validated or sanitized; pass it through esc_url() or
+	 * sanitize_url() first when it comes from input.
 	 *
 	 * Example:
 	 *
@@ -102,7 +80,70 @@ class WP_CSS_Builder {
 	 * @return string CSS `url()` function.
 	 */
 	public static function url( string $url ): string {
-		return 'url(' . self::string( $url ) . ')';
+		return 'url(' . self::url_string( $url ) . ')';
+	}
+
+	/**
+	 * Writes a URL as the quoted string inside a CSS `url()` function.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @see WP_CSS_Builder::url()
+	 *
+	 * @param string $url URL the string should read back as.
+	 * @return string Quoted CSS string.
+	 */
+	public static function url_string( string $url ): string {
+		return "'" . self::escape_text( $url, '"\'\\<>;{}' ) . "'";
+	}
+
+	/**
+	 * Escapes the text of a CSS string or an unquoted url.
+	 *
+	 * Control characters and the listed characters are hex-escaped. When `&`
+	 * is not listed, it is escaped where HTML would read a character reference
+	 * in an attribute. The check reads the value, so `=`, letters and digits,
+	 * which decide whether a reference without a `;` is read, must then be
+	 * written as they are.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param string $value   Decoded text.
+	 * @param string $escaped ASCII characters to escape besides control characters.
+	 * @return string Escaped text.
+	 */
+	public static function escape_text( string $value, string $escaped ): string {
+		$value  = wp_scrub_utf8( $value );
+		$result = '';
+		$length = strlen( $value );
+
+		for ( $i = 0; $i < $length; $i++ ) {
+			$byte = ord( $value[ $i ] );
+
+			// CSS preprocessing replaces NULL with U+FFFD.
+			if ( 0x00 === $byte ) {
+				$result .= "\u{FFFD}";
+				continue;
+			}
+
+			if (
+				$byte < 0x20 ||
+				0x7F === $byte ||
+				false !== strpos( $escaped, $value[ $i ] ) ||
+				( '&' === $value[ $i ] && null !== WP_HTML_Decoder::read_character_reference( 'attribute', $value, $i ) )
+			) {
+				$result .= sprintf( '\\%x ', $byte );
+				continue;
+			}
+
+			$result .= $value[ $i ];
+		}
+
+		return $result;
 	}
 
 	/**

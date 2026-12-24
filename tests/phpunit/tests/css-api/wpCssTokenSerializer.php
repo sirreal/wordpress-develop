@@ -77,7 +77,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	 */
 	public function test_docblock_example(): void {
 		$this->assertSame(
-			'url(a\\26 b) calc(1px + 2px)',
+			'url(a&b) calc(1px + 2px)',
 			WP_CSS_Token_Serializer::serialize( self::tokenize( 'url( a&b ) calc(1px  +  2px' ) )
 		);
 	}
@@ -281,7 +281,10 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'url escaped backslash'                  => array( 'url(a\\\\b)', 'url(a\\5c b)' ),
 			'url escaped control'                    => array( 'url(a\\1 b)', 'url(a\\1 b)' ),
 			'url escaped newline'                    => array( 'url(a\\A b)', 'url(a\\a b)' ),
-			'url ampersand'                          => array( 'url(a&b)', 'url(a\\26 b)' ),
+			'url ampersand'                          => array( 'url(a&b,c)', 'url(a&b,c)' ),
+			'url character reference'                => array( 'url(a&#38)', 'url(a\\26 #38)' ),
+			'url function ampersand'                 => array( 'URL( "a&b,c")', "URL( 'a&b,c')" ),
+			'ampersand in a string after a url'      => array( 'url(a) "a&b,c"', "url(a) 'a\\26 b\\2c c'" ),
 			'url NUL'                                => array( "url(a\x00b)", "url(a\u{FFFD}b)" ),
 			'url unterminated'                       => array( 'url(a', 'url(a)' ),
 			'url function with a string'             => array( "url( 'a')", "url( 'a')" ),
