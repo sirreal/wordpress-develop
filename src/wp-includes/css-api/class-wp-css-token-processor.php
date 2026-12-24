@@ -1451,7 +1451,7 @@ final class WP_CSS_Token_Processor {
 	 * Consumes an identifier sequence.
 	 *
 	 * Identifiers can contain letters, digits, hyphens, underscores, non-ASCII
-	 * characters, and escape sequences. Null bytes are replaced with U+FFFD.
+	 * ident code points, and escape sequences. Null bytes are replaced with U+FFFD.
 	 *
 	 * Advances the cursor past the sequence; the caller decodes the bytes.
 	 *
@@ -1488,7 +1488,7 @@ final class WP_CSS_Token_Processor {
 
 	/**
 	 * Ident-start code point
-	 *     A letter, a non-ASCII code point, or U+005F LOW LINE (_).
+	 *     A letter, a non-ASCII ident code point, or U+005F LOW LINE (_).
 	 *
 	 * Ident code point
 	 *     An ident-start code point, a digit, or U+002D HYPHEN-MINUS (-).
@@ -1512,7 +1512,7 @@ final class WP_CSS_Token_Processor {
 
 	/**
 	 * Ident-start code point
-	 *     A letter, a non-ASCII code point, or U+005F LOW LINE (_).
+	 *     A letter, a non-ASCII ident code point, or U+005F LOW LINE (_).
 	 *
 	 * Ident code point
 	 *     An ident-start code point, a digit, or U+002D HYPHEN-MINUS (-).
@@ -1559,10 +1559,8 @@ final class WP_CSS_Token_Processor {
 
 		$codepoint_byte_length = $new_at - $at;
 		$codepoint             = self::utf8_ord( substr( $this->css, $at, $codepoint_byte_length ) );
-		if ( $codepoint >= 0x80 ) {
-			return $codepoint_byte_length;
-		}
-		return 0;
+
+		return WP_CSS_Builder::is_non_ascii_ident_code_point( $codepoint ) ? $codepoint_byte_length : 0;
 	}
 
 	/**

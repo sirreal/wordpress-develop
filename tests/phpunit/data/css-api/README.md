@@ -28,13 +28,6 @@ The upstream corpus maps a case name to `{ css, tokens }`. Each upstream token h
   `structured.type` of hash tokens (`id` or `unrestricted`) and `signCharacter` are
   not kept.
 
-Three cases carry WordPress's token expectations where the upstream package contradicts
-CSS Syntax Level 3: `tests/ident/0007` (`-§`), `tests/ident/0008` (`-×`) and
-`tests/fuzz/b69ece36-057f-4450-9423-a1661787bce6`. In each, a non-ASCII code point or
-U+0000 (which preprocessing replaces with U+FFFD) is an ident code point, so the
-hyphen or identifier before it continues as one ident token. Upstream splits them into
-delim tokens.
-
 ## Updating
 
 There is no conversion script. To update, take `testCorpus` from the package's
