@@ -199,11 +199,6 @@ class WP_Style_Engine_CSS_Declarations {
 
 			$filtered_declaration = safecss_filter_attr( "{$property}:{$spacer}{$filtered_value}" );
 
-			// safecss_filter_attr() writes no space after the colon.
-			if ( '' !== $spacer && str_starts_with( $filtered_declaration, "{$property}:" ) ) {
-				$filtered_declaration = "{$property}:{$spacer}" . ltrim( substr( $filtered_declaration, strlen( $property ) + 1 ) );
-			}
-
 			// Only append !important in the presence of an option value and when sanitization returns a single declaration.
 			if ( true === $options['important'] && '' !== $filtered_declaration && ! str_contains( $filtered_declaration, ';' ) ) {
 				return "$filtered_declaration !important";

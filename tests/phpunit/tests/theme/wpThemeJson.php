@@ -5093,7 +5093,7 @@ class Tests_Theme_wpThemeJson extends WP_UnitTestCase {
 		);
 
 		$this->assertFalse( has_filter( 'wp_kses_force_legacy_css_parser' ), 'The legacy CSS filter opt-in should be removed after validation.' );
-		$this->assertSame( 'color:red', safecss_filter_attr( 'color: red' ), 'Later calls should use the parser-based filter.' );
+		$this->assertSame( 'color: red', safecss_filter_attr( 'color: red' ), 'Later calls should use the parser-based filter.' );
 	}
 
 	/**
