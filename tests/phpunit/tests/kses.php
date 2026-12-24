@@ -1168,16 +1168,15 @@ EOF;
 				'href="javascript:alert(1)"',
 				'href="alert(1)"',
 			),
-			// A style value with no declaration is dropped.
 			array(
 				'a',
 				'style ="style "',
-				'',
+				'style="style"',
 			),
 			array(
 				'a',
 				'style="style "',
-				'',
+				'style="style"',
 			),
 			array(
 				'a',

@@ -4045,7 +4045,7 @@ function kses_init() {
  *
  * @see 'wp_kses_force_legacy_css_parser' to opt-out of the new parser-based implementation.
  *
- * @param string $css        A string of CSS rules, decoded from an HTML `style` attribute.
+ * @param string $css        A string of CSS rules, decoded from an HTML `style` attribute, or one CSS value with no `:`.
  * @param string $deprecated Not used.
  * @return string Filtered string of CSS rules, needing HTML escaping before sending back to a `style` attribute.
  *
@@ -4556,6 +4556,10 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  * Declarations CSS drops at parse time never reach the policy because
  * the processor does not expose them.
  *
+ * Callers also filter a single value, such as `800px`. Text with no `:` is
+ * filtered by the policy for the value of a non-custom property, and the
+ * result is the value.
+ *
  * The policy:
  *
  *  - The lowercased property name is in the allowed list, whose string
@@ -4612,6 +4616,13 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 		);
 	}
 
+	// Text with no `:` has no declaration. It is filtered as the value of one and written without the name.
+	$is_value     = ! str_contains( $css, ':' );
+	$value_prefix = 'value:';
+	if ( $is_value ) {
+		$css = $value_prefix . $css;
+	}
+
 	$processor = new WP_HTML_Style_Attribute_Processor( $css );
 	$output    = '';
 
@@ -4623,7 +4634,7 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 			if ( ! $allow_custom || ! preg_match( '/^--[a-zA-Z0-9_-]+$/', $name ) ) {
 				continue;
 			}
-		} elseif ( ! in_array( $name, $allowed_attr, true ) ) {
+		} elseif ( ! $is_value && ! in_array( $name, $allowed_attr, true ) ) {
 			continue;
 		}
 
@@ -4648,6 +4659,13 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 	// A style the processor stops reading is refused whole.
 	if ( null !== $processor->get_last_error() ) {
 		return '';
+	}
+
+	if ( $is_value ) {
+		$output = ltrim( (string) substr( $output, strlen( $value_prefix ) ) );
+
+		// A value with a decoded `:` would be filtered as a declaration list the next time.
+		return str_contains( $output, ':' ) ? '' : $output;
 	}
 
 	return $output;
