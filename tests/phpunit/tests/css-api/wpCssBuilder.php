@@ -166,8 +166,8 @@ class Tests_CssApi_WpCssBuilder extends WP_UnitTestCase {
 	 * @covers ::url
 	 */
 	public function test_empty_string_and_url(): void {
-		$this->assertSame( '""', WP_CSS_Builder::string( '' ) );
-		$this->assertSame( 'url("")', WP_CSS_Builder::url( '' ) );
+		$this->assertSame( "''", WP_CSS_Builder::string( '' ) );
+		$this->assertSame( "url('')", WP_CSS_Builder::url( '' ) );
 	}
 
 	/**
@@ -192,11 +192,11 @@ class Tests_CssApi_WpCssBuilder extends WP_UnitTestCase {
 	 */
 	public function test_docblock_examples(): void {
 		$this->assertSame(
-			'url("https://example.com/a (1) \\22 b\\22 .jpg")',
+			"url('https://example.com/a (1) \\22 b\\22 .jpg')",
 			WP_CSS_Builder::url( 'https://example.com/a (1) "b".jpg' )
 		);
-		$this->assertSame( '"Say \\22 hi\\22 "', WP_CSS_Builder::string( 'Say "hi"' ) );
-		$this->assertSame( 'url("https://example.com/a(1).png")', WP_CSS_Builder::url( 'https://example.com/a(1).png' ) );
+		$this->assertSame( "'Say \\22 hi\\22 '", WP_CSS_Builder::string( 'Say "hi"' ) );
+		$this->assertSame( "url('https://example.com/a(1).png')", WP_CSS_Builder::url( 'https://example.com/a(1).png' ) );
 		$this->assertSame( '\\31 st\\20 Font', WP_CSS_Builder::ident( '1st Font' ) );
 	}
 

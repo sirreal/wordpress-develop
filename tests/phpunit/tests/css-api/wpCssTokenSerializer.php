@@ -29,42 +29,42 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	public static function data_string_escaping(): array {
 		return array(
 			// Passthrough — no escaping needed, only quoting.
-			'empty string'            => array( "''", '""' ),
-			'simple ASCII'            => array( "'Arial'", '"Arial"' ),
-			'spaces preserved'        => array( "'Exo 2'", '"Exo 2"' ),
-			'leading/trailing spaces' => array( "'  Arial  '", '"  Arial  "' ),
-			'whitespace-only'         => array( "'   '", '"   "' ),
-			'numbers pass through'    => array( "'12345'", '"12345"' ),
-			'non-ASCII passthrough'   => array( "'café'", '"café"' ),
+			'empty string'            => array( "''", "''" ),
+			'simple ASCII'            => array( "'Arial'", "'Arial'" ),
+			'spaces preserved'        => array( "'Exo 2'", "'Exo 2'" ),
+			'leading/trailing spaces' => array( "'  Arial  '", "'  Arial  '" ),
+			'whitespace-only'         => array( "'   '", "'   '" ),
+			'numbers pass through'    => array( "'12345'", "'12345'" ),
+			'non-ASCII passthrough'   => array( "'café'", "'café'" ),
 
 			// Backslash escaping — must happen first to prevent double-escaping.
-			'backslash'               => array( '"Back\\\\Slash"', '"Back\\5c Slash"' ),
-			'double backslash'        => array( '"\\\\\\\\"', '"\\5c \\5c "' ),
-			'backslash before quote'  => array( '"a\\\\\'b"', '"a\\5c \\27 b"' ),
+			'backslash'               => array( '"Back\\\\Slash"', "'Back\\5c Slash'" ),
+			'double backslash'        => array( '"\\\\\\\\"', "'\\5c \\5c '" ),
+			'backslash before quote'  => array( '"a\\\\\'b"', "'a\\5c \\27 b'" ),
 
 			// NULL → U+FFFD replacement character.
-			'null byte'               => array( "\"a\x00b\"", '"a�b"' ),
-			'zero escape'             => array( '"a\\0 b"', '"a�b"' ),
+			'null byte'               => array( "\"a\x00b\"", "'a�b'" ),
+			'zero escape'             => array( '"a\\0 b"', "'a�b'" ),
 
 			// Control characters are escaped as code points; CR and FF are not normalized to LF.
-			'LF'                      => array( '"a\\A b"', '"a\\a b"' ),
-			'CR'                      => array( '"a\\D b"', '"a\\d b"' ),
-			'CRLF'                    => array( '"a\\D \\A b"', '"a\\d \\a b"' ),
-			'form feed'               => array( '"a\\C b"', '"a\\c b"' ),
-			'tab'                     => array( "\"a\tb\"", '"a\\9 b"' ),
-			'escaped tab'             => array( '"a\\9 b"', '"a\\9 b"' ),
-			'U+0001'                  => array( "\"a\x01b\"", '"a\\1 b"' ),
-			'U+001F'                  => array( '"a\\1F b"', '"a\\1f b"' ),
-			'delete'                  => array( "\"a\x7Fb\"", '"a\\7f b"' ),
-			'U+0080 is not escaped'   => array( '"a\\80 b"', "\"a\u{80}b\"" ),
+			'LF'                      => array( '"a\\A b"', "'a\\a b'" ),
+			'CR'                      => array( '"a\\D b"', "'a\\d b'" ),
+			'CRLF'                    => array( '"a\\D \\A b"', "'a\\d \\a b'" ),
+			'form feed'               => array( '"a\\C b"', "'a\\c b'" ),
+			'tab'                     => array( "\"a\tb\"", "'a\\9 b'" ),
+			'escaped tab'             => array( '"a\\9 b"', "'a\\9 b'" ),
+			'U+0001'                  => array( "\"a\x01b\"", "'a\\1 b'" ),
+			'U+001F'                  => array( '"a\\1F b"', "'a\\1f b'" ),
+			'delete'                  => array( "\"a\x7Fb\"", "'a\\7f b'" ),
+			'U+0080 is not escaped'   => array( '"a\\80 b"', "'a\u{80}b'" ),
 
 			// HTML-problematic characters.
-			'HTML characters < > &'   => array( '"a<b>c&d"', '"a\\3c b\\3e c\\26 d"' ),
+			'HTML characters < > &'   => array( '"a<b>c&d"', "'a\\3c b\\3e c\\26 d'" ),
 
 			// CSS-problematic characters.
-			'CSS syntax , ; { }'      => array( '"a,b;c{d}"', '"a\\2c b\\3b c\\7b d\\7d "' ),
-			'single quote'            => array( '"CSS\'s strings"', '"CSS\\27 s strings"' ),
-			'double quote'            => array( '\'Say "Hi"\'', '"Say \\22 Hi\\22 "' ),
+			'CSS syntax , ; { }'      => array( '"a,b;c{d}"', "'a\\2c b\\3b c\\7b d\\7d '" ),
+			'single quote'            => array( '"CSS\'s strings"', "'CSS\\27 s strings'" ),
+			'double quote'            => array( '\'Say "Hi"\'', "'Say \\22 Hi\\22 '" ),
 		);
 	}
 
@@ -195,7 +195,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'. followed by ident'          => array( './**/a', '.a' ),
 			'+ followed by ident'          => array( '+/**/a', '+a' ),
 			'/ followed by ident'          => array( '//**/a', '/a' ),
-			'string followed by ident'     => array( '"a"/**/b', '"a"b' ),
+			'string followed by ident'     => array( '"a"/**/b', "'a'b" ),
 			'url followed by ident'        => array( 'url(a)/**/b', 'url(a)b' ),
 			'function followed by ident'   => array( 'a(/**/b)', 'a(b)' ),
 			') followed by ident'          => array( '(a)/**/b', '(a)b' ),
@@ -270,8 +270,8 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'hash id non-ident code point'           => array( '#a\\d7 b', '#a\\d7 b' ),
 			'hash unrestricted non-ident code point' => array( '#1\\d7 b', '#1\\d7 b' ),
 			'dimension unit non-ident code point'    => array( '1\\a0 b', '1\\a0 b' ),
-			'string'                                 => array( "'a\"b'", '"a\\22 b"' ),
-			'string unterminated'                    => array( '"abc', '"abc"' ),
+			'string'                                 => array( "'a\"b'", "'a\\22 b'" ),
+			'string unterminated'                    => array( '"abc', "'abc'" ),
 			'bad string'                             => array( "'a\nb", "\"\nb" ),
 			'url'                                    => array( 'url( a )', 'url(a)' ),
 			'url empty'                              => array( 'url()', 'url()' ),
@@ -284,7 +284,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'url ampersand'                          => array( 'url(a&b)', 'url(a\\26 b)' ),
 			'url NUL'                                => array( "url(a\x00b)", "url(a\u{FFFD}b)" ),
 			'url unterminated'                       => array( 'url(a', 'url(a)' ),
-			'url function with a string'             => array( "url( 'a')", 'url( "a")' ),
+			'url function with a string'             => array( "url( 'a')", "url( 'a')" ),
 			'bad url'                                => array( 'url(a b)', 'url(()' ),
 			'number'                                 => array( '+.5e-3', '+.5e-3' ),
 			'percentage'                             => array( '-1.5%', '-1.5%' ),
@@ -419,7 +419,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'mismatched closer'                            => array( '(]', '(])' ),
 			'closer without a block'                       => array( ')', ')' ),
 			'brace'                                        => array( '{', '{}' ),
-			'function with a string'                       => array( 'url("a"', 'url("a")' ),
+			'function with a string'                       => array( 'url("a"', "url('a')" ),
 			'inner block closed'                           => array( 'a((b)', 'a((b))' ),
 			'closer inside a block that does not match it' => array( '([)]', '([)])' ),
 			'block closed, then another opened'            => array( '(a)[b', '(a)[b]' ),
