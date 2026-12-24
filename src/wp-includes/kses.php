@@ -4549,10 +4549,10 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  * Filters an inline style attribute by parsing it as a declaration list.
  *
  * Parses the list with WP_HTML_Style_Attribute_Processor, drops the
- * declarations the policy rejects, and joins the rest with a space, each
- * written as WP_HTML_Style_Attribute_Processor::serialize_declaration()
- * writes it, `property: value;`. Each value is checked and serialized in
- * one pass over its tokens. The unit of rejection is one declaration.
+ * declarations the policy rejects, and writes the rest as `a:b;c:d`, with no
+ * `;` at the end. Whitespace directly before a value is written as one space,
+ * so `a: b` stays `a: b`. Each value is checked and serialized in one pass over
+ * its tokens. The unit of rejection is one declaration.
  * Declarations CSS drops at parse time never reach the policy because
  * the processor does not expose them.
  *
@@ -4625,16 +4625,18 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 			continue;
 		}
 
-		$tokens = _safecss_filter_attr_check_value( $processor->get_value_tokens(), $allowed_protocols, $is_custom );
-		$value  = WP_CSS_Token_Serializer::serialize( $tokens );
+		$value_tokens = $processor->get_value_tokens();
+		$has_space    = $value_tokens->valid() && 1 === strspn( $css, " \t\f\r\n", $value_tokens->current()->get_start() - 1, 1 );
+		$tokens       = _safecss_filter_attr_check_value( $value_tokens, $allowed_protocols, $is_custom );
+		$value        = WP_CSS_Token_Serializer::serialize( $tokens );
 
 		if ( $tokens->getReturn() ) {
 			if ( '' !== $output ) {
-				$output .= ' ';
+				$output .= ';';
 			}
-			$output .= WP_CSS_Builder::ident( $name ) . ': ';
+			$output .= WP_CSS_Builder::ident( $name ) . ( $has_space ? ': ' : ':' );
 			$output .= $value;
-			$output .= $processor->is_important() ? ' !important;' : ';';
+			$output .= $processor->is_important() ? ' !important' : '';
 		}
 
 		// Keep only one serialized value in memory at a time.
