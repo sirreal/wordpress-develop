@@ -174,7 +174,8 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * Tokens are written from their decoded values. Identifiers, function
 	 * names, at-keywords, hash names, dimension units, strings and url values
-	 * are escaped again, so `\66 oo` becomes `foo` and `"a&b"` becomes `"a\26 b"`.
+	 * are escaped again, so `\66 oo` becomes `foo` and `"a&b"` becomes `'a\26 b'`.
+	 * A URL keeps its `&` and `,`, as WP_CSS_Builder::url() writes it.
 	 *
 	 * > A <delim-token> containing U+005C REVERSE SOLIDUS (\)
 	 * > must be serialized as U+005C REVERSE SOLIDUS
@@ -256,7 +257,7 @@ final class WP_CSS_Token_Serializer {
 	 *     $tokens[] = $processor->get_token();
 	 * }
 	 * echo WP_CSS_Token_Serializer::serialize( $tokens );
-	 * // Outputs: "url(a\26 b) calc(1px + 2px)"
+	 * // Outputs: "url(a&b) calc(1px + 2px)"
 	 * ```
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#serialization
@@ -300,8 +301,15 @@ final class WP_CSS_Token_Serializer {
 				continue;
 			}
 
-			$key  = WP_CSS_Token_Processor::TOKEN_DELIM === $type ? $token->get_value() : $type;
-			$text = self::serialize_token( $token );
+			$key = WP_CSS_Token_Processor::TOKEN_DELIM === $type ? $token->get_value() : $type;
+
+			// The string in `url("...")` is a URL.
+			$is_url_string = WP_CSS_Token_Processor::TOKEN_STRING === $type &&
+				0 === strcasecmp( 'url(', ' ' === $last_text ? $before_last_text : $last_text );
+
+			$text = $is_url_string
+				? WP_CSS_Builder::url_string( $token->get_value() )
+				: self::serialize_token( $token );
 
 			if (
 				( null !== $last && isset( self::MARKED_PAIRS[ $last ] ) && in_array( $key, self::MARKED_PAIRS[ $last ], true ) ) ||
@@ -392,7 +400,8 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * The code points an unquoted url cannot contain are hex-escaped: quotes,
 	 * parentheses, `\`, whitespace and non-printable code points. So are the
-	 * characters WP_CSS_Builder::string() escapes, including `< > & , ; { }`.
+	 * characters WP_CSS_Builder::url() escapes, `< > ; { }` and a `&` that HTML
+	 * would read as the start of a character reference.
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#consume-url-token
 	 *
@@ -403,30 +412,6 @@ final class WP_CSS_Token_Serializer {
 	 * @return string Url text, including `url(` and `)`.
 	 */
 	private static function escape_url( string $value ): string {
-		$value  = wp_scrub_utf8( $value );
-		$result = '';
-		$length = strlen( $value );
-
-		for ( $i = 0; $i < $length; $i++ ) {
-			$byte = ord( $value[ $i ] );
-
-			if ( 0x00 === $byte ) {
-				$result .= "\u{FFFD}";
-				continue;
-			}
-
-			if (
-				$byte <= 0x20 ||
-				0x7F === $byte ||
-				false !== strpos( '"\'()\\<>&,;{}', $value[ $i ] )
-			) {
-				$result .= sprintf( '\\%x ', $byte );
-				continue;
-			}
-
-			$result .= $value[ $i ];
-		}
-
-		return "url({$result})";
+		return 'url(' . WP_CSS_Builder::escape_text( $value, " \"'()\\<>;{}" ) . ')';
 	}
 }
