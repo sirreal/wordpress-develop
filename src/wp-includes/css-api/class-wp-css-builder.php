@@ -20,7 +20,7 @@
  * ```php interactive
  * $image_url = 'https://example.com/a (1) "b".jpg';
  * echo 'background-image: ' . WP_CSS_Builder::url( $image_url );
- * // Outputs: background-image: url("https://example.com/a (1) \22 b\22 .jpg")
+ * // Outputs: background-image: url('https://example.com/a (1) \22 b\22 .jpg')
  * ```
  *
  * The characters escaped beyond those CSS requires may change; the value
@@ -32,7 +32,7 @@
  */
 class WP_CSS_Builder {
 	/**
-	 * Writes a value as a quoted CSS string.
+	 * Writes a value as a CSS string in single quotes.
 	 *
 	 * Quotes, `\` and control characters are hex-escaped, as are `< > & , ;
 	 * { }`, which may be problematic in HTML or for rudimentary CSS
@@ -43,7 +43,7 @@ class WP_CSS_Builder {
 	 *
 	 * ```php interactive
 	 * echo 'content: ' . WP_CSS_Builder::string( 'Say "hi"' );
-	 * // Outputs: content: "Say \22 hi\22 "
+	 * // Outputs: content: 'Say \22 hi\22 '
 	 * ```
 	 *
 	 * @since 7.3.0
@@ -77,7 +77,7 @@ class WP_CSS_Builder {
 			$result .= $value[ $i ];
 		}
 
-		return "\"{$result}\"";
+		return "'{$result}'";
 	}
 
 	/**
@@ -91,7 +91,7 @@ class WP_CSS_Builder {
 	 *
 	 * ```php interactive
 	 * echo WP_CSS_Builder::url( 'https://example.com/a(1).png' );
-	 * // Outputs: url("https://example.com/a(1).png")
+	 * // Outputs: url('https://example.com/a(1).png')
 	 * ```
 	 *
 	 * @since 7.3.0
