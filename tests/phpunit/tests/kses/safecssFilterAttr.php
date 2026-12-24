@@ -74,6 +74,15 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 	}
 
 	/**
+	 * env() is allowed alone, in calc() and with a fallback. The fallback is checked.
+	 */
+	public function test_env_function_is_allowed() {
+		$css = 'padding-top: env(safe-area-inset-top); width: calc(100% - env(safe-area-inset-left, 20px))';
+		$this->assertEqualStyleAttribute( $css, safecss_filter_attr( $css ) );
+		$this->assertSame( '', safecss_filter_attr( 'width: env(safe-area-inset-left, foo(1px))' ) );
+	}
+
+	/**
 	 * @ticket 65738
 	 */
 	public function test_nested_function_must_be_in_allowed_list() {
