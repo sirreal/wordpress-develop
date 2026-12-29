@@ -912,10 +912,17 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A `=` delimiter rejects its declaration, in standard and custom properties and inside a function.
+	 */
+	public function test_equals_delimiter_is_rejected() {
+		$this->assertSame( 'width: 1px', safecss_filter_attr( 'color: a = b; --x: a = b; --y: var(--z, a=b); width: 1px' ) );
+	}
+
+	/**
 	 * @ticket 65738
 	 * @dataProvider data_delimiters_kept
 	 *
-	 * @param string $css      Input with a `<`, `>` or `=` delimiter or a `<!--` or `-->` token.
+	 * @param string $css      Input with a `<` or `>` delimiter or a `<!--` or `-->` token.
 	 * @param string $expected Filtered output.
 	 */
 	public function test_other_delimiters_are_kept( $css, $expected ) {
@@ -929,7 +936,6 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 		return array(
 			'less than'    => array( '--x: a < b', '--x: a < b' ),
 			'greater than' => array( '--x: a > b', '--x: a > b' ),
-			'equals'       => array( '--x: a = b', '--x: a = b' ),
 			'CDO'          => array( '--x: <!-- a', '--x: <!-- a' ),
 			'CDC'          => array( '--x: a -->', '--x: a -->' ),
 			'in calc'      => array( 'width: calc(1px < 2px)', 'width: calc(1px < 2px)' ),

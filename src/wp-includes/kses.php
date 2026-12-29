@@ -4567,6 +4567,8 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  *    block at the top level of its value.
  *  - The value has no `&` delimiter at any depth. The output contains no
  *    `&`: other tokens escape it, and no property value uses a bare `&`.
+ *  - The value has no `=` delimiter at any depth. No allowed property or
+ *    function uses one.
  *  - The value has no `\` or control character delimiter at any depth.
  *
  * Checks run on decoded values. Comments are dropped; an empty comment is
@@ -4774,6 +4776,10 @@ function _safecss_filter_attr_check_value( $tokens, $allowed_protocols, $is_cust
 				$value = $token->get_value();
 				// The output contains no `&`: other tokens escape it, and no property value uses a bare `&`.
 				if ( '&' === $value ) {
+					return false;
+				}
+				// No allowed property or function uses a bare `=`.
+				if ( '=' === $value ) {
 					return false;
 				}
 				// No property value uses a `\` or a control character as a delimiter.

@@ -145,11 +145,12 @@ replaced with the default list, on both paths.
 5. **Delimiters.** The value has no `&` delimiter token at any depth, in every
    property including custom ones. The output contains no `&`: the serializer
    escapes it in every other token, and no standard property value uses a
-   bare `&`, so a value that has one is rejected. The same applies to a
+   bare `&`, so a value that has one is rejected. A `=` delimiter is rejected
+   too, because no allowed property or function uses one. The same applies to a
    control character delimiter, U+0001 to U+001F other than whitespace or
    U+007F, which the serializer writes raw, and to a `\` delimiter, which only
    a backslash before a newline produces and which the serializer writes with
-   that newline. `<`, `>`, `=`, `<!--` and
+   that newline. `<`, `>`, `<!--` and
    `-->` are kept; encoding the output for HTML is the caller's task.
 6. **Escapes and comments.** Checks run on decoded values, so an escaped
    function name or scheme is checked as what it denotes. Comments are
@@ -248,8 +249,6 @@ Intended:
   passed through unchecked.
 - Escapes are accepted, decoded for the checks, and re-escaped in the output.
 - A `\0` escape decodes to U+FFFD instead of being deleted from the text.
-- A `=` delimiter is kept. The legacy function rejected it. Both reject a
-  bare `&`.
 - A control character delimiter rejects its declaration. The legacy function
   deleted U+0000 to U+001F and kept the rest of the declaration, and kept
   U+007F.
@@ -278,7 +277,8 @@ Intended:
 Formatting only: one space for each whitespace run, double-quoted strings and
 unquoted url tokens with hex-escaped punctuation, comments dropped.
 
-Unchanged: an empty `safe_style_css` array returns the input.
+Unchanged: an empty `safe_style_css` array returns the input. A bare `&` and a
+bare `=` are rejected.
 
 On the 158 legacy test vectors: 128 identical, 11 formatting only, 2
 narrowings (`expression()` inside a gradient; an unmatched `)`), 17 widenings,
