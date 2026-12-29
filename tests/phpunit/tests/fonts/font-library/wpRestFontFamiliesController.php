@@ -540,6 +540,16 @@ class Tests_REST_WpRestFontFamiliesController extends WP_Test_REST_Controller_Te
 					'fontFamily' => '"B612 Mono"',
 				),
 			),
+			'space after a CSS escape terminator'     => array(
+				'settings' => array(
+					'slug'       => 'atlas-sans',
+					'fontFamily' => '"Atlas\\2c Sans", "Atlas\\2c  Sans", serif',
+				),
+				'expected' => array(
+					'slug'       => 'atlas-sans',
+					'fontFamily' => '"Atlas\\2c Sans", "Atlas\\2c  Sans", serif',
+				),
+			),
 			'comma-separated font family names'       => array(
 				'settings' => array(
 					'slug'       => 'open-sans-noto-sans',
