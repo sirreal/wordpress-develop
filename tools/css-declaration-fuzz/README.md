@@ -16,10 +16,10 @@ heads (sirreal/wordpress-develop PRs):
 
 | branch | PRs | head |
 |---|---|---|
-| `css-token-style-attr-processor` | #125, #127, #130, #136 and #143, all merged | `dde6745bb2` |
-| `css-api/comment-token` | #126 | `b07eb64790` |
-| `css-api/function-case-tests` | #133 | `2c92c67582` |
-| `css-api/tokenizer-corpus-140` | #124 | `70bcf14cac` |
+| `css-token-style-attr-processor` | #125, #127, #130, #136 and #143, all merged | `d223e9c4aa` |
+| `css-api/comment-token` | #126 | `1eff2bc6ce` |
+| `css-api/function-case-tests` | #133 | `66fe7b60e1` |
+| `css-api/tokenizer-corpus-140` | #124 | `a5a2bf1233` |
 
 Every path outside `tools/css-declaration-fuzz/` matches a clean merge of those
 four heads. `state.json` records the branch and SHA of each run.
