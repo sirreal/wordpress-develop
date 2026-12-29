@@ -169,7 +169,8 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * Comment tokens are dropped. Each run of whitespace, including a run
 	 * broken by comments, is written as one space; a run is never removed.
-	 * After a `\` delim, the newline written with the delim is the run.
+	 * After a `\` delim or a bad string, the newline written with the token is
+	 * the run.
 	 *
 	 * Tokens are written from their decoded values. Identifiers, function
 	 * names, at-keywords, hash names, dimension units, strings and url values
@@ -184,6 +185,8 @@ final class WP_CSS_Token_Serializer {
 	 * The newline is written whether or not whitespace follows the delim, and
 	 * it reads back as a whitespace token, so whitespace after the delim adds no
 	 * space: `a\` LF `b` and `{\` LF are written `a\` LF `b` and `{\` LF `}`.
+	 * If a later step replaces the newline with a space, the `\` escapes the
+	 * space, and `a\` LF `b` reads as the single identifier `a b`.
 	 *
 	 * > A <hash-token> with the "unrestricted" type flag may not need
 	 * > as much escaping as the same token with the "id" type flag.
@@ -235,9 +238,10 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * Bad-string and bad-url tokens have no value. A bad string is written as
 	 * a quote followed by a newline, where the tokenizer ends one; a bad url is
-	 * written as `url(()`. Both re-tokenize as the same bad token. If a later
-	 * step replaces the newline after a bad string with a space, the quote
-	 * starts a string that includes the text after it.
+	 * written as `url(()`. Both re-tokenize as the same bad token. As after a
+	 * `\` delim, whitespace after a bad string adds no space. If a later step
+	 * replaces the newline after a bad string with a space, the quote starts a
+	 * string that includes the text after it.
 	 *
 	 * Strings and urls cut off by the end of the input are written closed.
 	 * Blocks still open at the end are closed in reverse order, so `a(b[c` is
@@ -285,8 +289,8 @@ final class WP_CSS_Token_Serializer {
 
 			if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE === $type ) {
 				if ( WP_CSS_Token_Processor::TOKEN_WHITESPACE !== $last ) {
-					// The newline written after a `\` delim is the whitespace.
-					if ( '\\' !== $last ) {
+					// The newline that ends a `\` delim or a bad string is the whitespace.
+					if ( ! str_ends_with( $last_text, "\n" ) ) {
 						$output .= ' ';
 					}
 					$last             = WP_CSS_Token_Processor::TOKEN_WHITESPACE;

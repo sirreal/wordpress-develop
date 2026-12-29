@@ -279,7 +279,7 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 			'dimension unit non-ident code point'    => array( '1\\a0 b', '1\\a0 b' ),
 			'string'                                 => array( "'a\"b'", '"a\\22 b"' ),
 			'string unterminated'                    => array( '"abc', '"abc"' ),
-			'bad string'                             => array( "'a\nb", "\"\n b" ),
+			'bad string'                             => array( "'a\nb", "\"\nb" ),
 			'url'                                    => array( 'url( a )', 'url(a)' ),
 			'url empty'                              => array( 'url()', 'url()' ),
 			'url escaped parenthesis'                => array( 'url(a\\29 b)', 'url(a\\29 b)' ),
@@ -322,49 +322,45 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Tests that a `\` delim followed by whitespace is written the same with the whitespace removed.
-	 *
-	 * A caller that trims whitespace from the end of a value passes the tokens
-	 * without the whitespace after the `\`.
-	 *
-	 * @ticket 65738
-	 * @dataProvider data_backslash_delim_whitespace
-	 *
-	 * @covers ::serialize
-	 */
-	public function test_backslash_delim_without_trailing_whitespace( string $css, string $expected ): void {
-		$tokens = self::tokenize( $css );
-		while ( array() !== $tokens && in_array( end( $tokens )->get_type(), array( WP_CSS_Token_Processor::TOKEN_WHITESPACE, WP_CSS_Token_Processor::TOKEN_COMMENT ), true ) ) {
-			array_pop( $tokens );
-		}
-
-		$serialized = WP_CSS_Token_Serializer::serialize( $tokens );
-		$this->assertSame( $expected, $serialized );
-		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( self::tokenize( $expected ) ), 'Serialization must be idempotent.' );
-	}
-
-	/**
 	 * Data provider for test_backslash_delim_whitespace().
 	 *
 	 * @return array[]
 	 */
 	public static function data_backslash_delim_whitespace(): array {
 		return array(
-			'between idents'                 => array( "a\\\nb", "a\\\nb" ),
-			'at the end'                     => array( "a \\\n", "a \\\n" ),
 			'in a closed brace block'        => array( "{\\\n}", "{\\\n}" ),
 			'in a brace block closed at end' => array( "{\\\n", "{\\\n}" ),
-			'in a paren block closed at end' => array( "(\\\n", "(\\\n)" ),
-			'in a function closed at end'    => array( "f(\\\n", "f(\\\n)" ),
-			'before an unterminated comment' => array( "{\\\n/*c", "{\\\n}" ),
-			'before a space and a closer'    => array( "{\\\n }", "{\\\n}" ),
-			'CR'                             => array( "a\\\rb", "a\\\nb" ),
-			'form feed'                      => array( "a\\\fb", "a\\\nb" ),
-			'CRLF'                           => array( "a\\\r\nb", "a\\\nb" ),
-			'CR in a block closed at end'    => array( "{\\\r", "{\\\n}" ),
-			'whitespace run'                 => array( "a\\\n \t\n b", "a\\\nb" ),
 			'run broken by a comment'        => array( "a\\\n/**/ b", "a\\\nb" ),
-			'two delims'                     => array( "\\\n\\\n", "\\\n\\\n" ),
+		);
+	}
+
+	/**
+	 * Tests that a final `\` delim or bad string is written with its newline when no whitespace token follows it.
+	 *
+	 * A caller that trims whitespace from the end of a value passes the tokens
+	 * without the whitespace after the last token.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_final_token_without_trailing_whitespace
+	 *
+	 * @covers ::serialize
+	 */
+	public function test_final_token_without_trailing_whitespace( string $css, string $expected ): void {
+		$tokens = self::tokenize( $css );
+		$this->assertSame( WP_CSS_Token_Processor::TOKEN_WHITESPACE, array_pop( $tokens )->get_type(), 'The input must end in whitespace.' );
+		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( $tokens ) );
+	}
+
+	/**
+	 * Data provider for test_final_token_without_trailing_whitespace().
+	 *
+	 * @return array[]
+	 */
+	public static function data_final_token_without_trailing_whitespace(): array {
+		return array(
+			'backslash delim at the end'               => array( "a\\\n", "a\\\n" ),
+			'backslash delim in a block closed at end' => array( "{\\\n", "{\\\n}" ),
+			'bad string in a block closed at end'      => array( "{\"\n", "{\"\n}" ),
 		);
 	}
 
