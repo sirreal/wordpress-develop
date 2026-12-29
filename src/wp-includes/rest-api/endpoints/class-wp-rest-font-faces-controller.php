@@ -408,11 +408,10 @@ class WP_REST_Font_Faces_Controller extends WP_REST_Posts_Controller {
 	/**
 	 * Checks for a font face with the same settings.
 	 *
-	 * A face saved by WordPress 6.5 to 7.2 has a title in the earlier slug
-	 * format, which differs from the current slug when a font name holds
-	 * `%`, `\`, `;`, `,`, `&`, `<` or `>`. Such a face is found by the earlier
-	 * slug of the requested settings. A face whose name differs only in its
-	 * CSS escapes from the requested name is not found.
+	 * A legacy title may include ampersands encoded by KSES. A title that
+	 * uses another CSS escape for the same character will not match.
+	 * Different family lists can share an earlier title, so compare the saved
+	 * settings with the requested settings using the current slug format.
 	 *
 	 * @since 7.3.0
 	 *
@@ -420,23 +419,15 @@ class WP_REST_Font_Faces_Controller extends WP_REST_Posts_Controller {
 	 * @return bool True if the font face exists.
 	 */
 	private function font_face_exists( $settings ) {
-		$slug = WP_Font_Utils::get_font_face_slug( $settings );
-
-		foreach ( $this->get_font_face_settings_by_title( $slug ) as $saved_settings ) {
-			if ( WP_Font_Utils::get_font_face_slug( $saved_settings ) === $slug ) {
-				return true;
-			}
-		}
-
+		$slug        = WP_Font_Utils::get_font_face_slug( $settings );
 		$legacy_slug = WP_Font_Utils::get_legacy_font_face_slug( $settings );
-		if ( $legacy_slug === $slug ) {
-			return false;
-		}
+		$titles      = array_unique( array( $slug, $legacy_slug, wp_kses_normalize_entities( $legacy_slug ) ) );
 
-		foreach ( $this->get_font_face_settings_by_title( $legacy_slug ) as $saved_settings ) {
-			// A face with a title in the earlier format has a different current slug.
-			if ( WP_Font_Utils::get_font_face_slug( $saved_settings ) !== $legacy_slug ) {
-				return true;
+		foreach ( $titles as $title ) {
+			foreach ( $this->get_font_face_settings_by_title( $title ) as $saved_settings ) {
+				if ( WP_Font_Utils::get_font_face_slug( $saved_settings ) === $slug ) {
+					return true;
+				}
 			}
 		}
 

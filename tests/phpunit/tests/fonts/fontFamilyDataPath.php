@@ -331,6 +331,7 @@ class Tests_Fonts_FontFamilyDataPath extends WP_UnitTestCase {
 		return array(
 			'an ampersand' => array( '"Tom & Jerry"', 'tom & jerry;normal;400;100%;U+0-10FFFF', '"Tom & Jerry"' ),
 			'an escape'    => array( '"Tom & Jerry"', 'tom & jerry;normal;400;100%;U+0-10FFFF', '"Tom \\26  Jerry"' ),
+			'KSES title'   => array( '"Tom & Jerry"', 'tom &amp; jerry;normal;400;100%;U+0-10FFFF', '"Tom & Jerry"' ),
 			'a percentage' => array( '"50% Gray"', '50% gray;normal;400;100%;U+0-10FFFF', '"50% Gray"' ),
 		);
 	}
@@ -402,6 +403,16 @@ class Tests_Fonts_FontFamilyDataPath extends WP_UnitTestCase {
 		$this->create_legacy_font_face( $family_id, '"Tom %26 Jerry"', 'tom %26 jerry;normal;400;100%;U+0-10FFFF' );
 
 		$this->create_font_face( $family_id, '"Tom & Jerry"' );
+	}
+
+	/**
+	 * The earlier title format used the same comma for a separator and a character in a name.
+	 */
+	public function test_legacy_title_match_permits_a_different_family_list() {
+		$family_id = $this->create_font_family( 'legacy', '"Tom & Jerry", serif' );
+		$this->create_legacy_font_face( $family_id, '"Tom & Jerry", serif', 'tom & jerry,serif;normal;400;100%;U+0-10FFFF' );
+
+		$this->create_font_face( $family_id, '"Tom & Jerry, serif"' );
 	}
 
 	/**
