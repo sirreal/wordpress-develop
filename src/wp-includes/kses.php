@@ -4056,6 +4056,25 @@ function safecss_filter_attr( $css, $deprecated = '' ) {
 		_deprecated_argument( __FUNCTION__, '2.8.1' ); // Never implemented.
 	}
 
+	return _safecss_filter_attr( $css, $css );
+}
+
+/**
+ * Filters CSS with the selected parser.
+ *
+ * The Style Engine collapses whitespace for the legacy parser. The CSS API
+ * needs the original spacing because a space can terminate a hex escape.
+ *
+ * @since 7.3.0
+ * @access private
+ * @ignore
+ * @internal
+ *
+ * @param string $css        CSS for the declaration parser.
+ * @param string $legacy_css CSS for the legacy parser.
+ * @return string Filtered CSS.
+ */
+function _safecss_filter_attr( $css, $legacy_css ) {
 	$default_allowed_attr = array(
 		'background',
 		'background-color',
@@ -4314,9 +4333,9 @@ function safecss_filter_attr( $css, $deprecated = '' ) {
 		$allowed_attr = $default_allowed_attr;
 	}
 
-	// An empty list disables filtering. Both implementations return the input.
+	// An empty list uses legacy cleanup without filtering properties.
 	if ( empty( $allowed_attr ) ) {
-		return _safecss_filter_attr_legacy( $css, array() );
+		return _safecss_filter_attr_legacy( $legacy_css, array() );
 	}
 
 	/**
@@ -4334,7 +4353,7 @@ function safecss_filter_attr( $css, $deprecated = '' ) {
 	 *                                      instead of relying on the CSS API.
 	 */
 	if ( apply_filters( 'wp_kses_force_legacy_css_parser', false ) ) {
-		return _safecss_filter_attr_legacy( $css, $allowed_attr );
+		return _safecss_filter_attr_legacy( $legacy_css, $allowed_attr );
 	}
 
 	return _safecss_filter_attr_declarations( $css, $allowed_attr );
