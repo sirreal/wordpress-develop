@@ -622,6 +622,54 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Text with no `:` is filtered as a value.
+	 *
+	 * @dataProvider data_values_without_a_property
+	 *
+	 * @param string $css      Input with no `:`.
+	 * @param string $expected Filtered output.
+	 */
+	public function test_value_without_a_property( $css, $expected ) {
+		$this->assertSame( $expected, safecss_filter_attr( $css ) );
+	}
+
+	/**
+	 * @return array<string, array{string, string}>
+	 */
+	public function data_values_without_a_property() {
+		return array(
+			'length'                   => array( ' 800px ', '800px' ),
+			'function'                 => array( 'var(--wp--style--global--wide-size, none)', 'var(--wp--style--global--wide-size, none)' ),
+			'list with a quoted name'  => array( "'Open Sans', serif", '"Open Sans", serif' ),
+			'important'                => array( 'red !important', 'red !important' ),
+			'final semicolon'          => array( '800px;', '800px' ),
+			'text after a semicolon'   => array( '800px; 900px', '800px' ),
+			'empty'                    => array( '', '' ),
+			'function not in the list' => array( 'foo(1px)', '' ),
+			'unmatched closing brace'  => array( 'red}b{c', '' ),
+			'brace block'              => array( '{a}', '' ),
+			'parenthesis block'        => array( '(1px)', '' ),
+			'open function'            => array( 'calc(1px', 'calc(1px)' ),
+			// The result of a second pass, which reads the `:` as the end of a property name.
+			'escaped colon'            => array( "'a\\3a b'", '' ),
+		);
+	}
+
+	/**
+	 * A value names no property, so the list of allowed properties does not apply to it.
+	 */
+	public function test_value_without_a_property_does_not_use_the_allowed_list() {
+		$only_color = static function () {
+			return array( 'color' );
+		};
+		add_filter( 'safe_style_css', $only_color );
+		$actual = safecss_filter_attr( '800px' );
+		remove_filter( 'safe_style_css', $only_color );
+
+		$this->assertSame( '800px', $actual );
+	}
+
+	/**
 	 * @ticket 65738
 	 */
 	public function test_null_bytes_are_not_emitted() {
