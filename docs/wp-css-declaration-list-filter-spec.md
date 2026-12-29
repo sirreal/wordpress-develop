@@ -103,12 +103,11 @@ which is what the legacy function returns for an empty list, and does not
 call the declarations helper. A filter result that is not an array is
 replaced with the default list, on both paths.
 
-1. **Property name.** The decoded, lowercased name is in the `safe_style_css`
-   list, whose entries are lowercased once before matching; or the list
-   contains `--*` and the name matches `^--[a-zA-Z0-9_-]+$`. Custom property
-   names are matched case-sensitively. List entries that are not strings are
-   ignored, so a list with no string entry allows no property, as in the
-   legacy function, which compared entries strictly.
+1. **Property name.** Match decoded names against the `safe_style_css` list.
+   Ordinary names match case-insensitively. A custom property name must
+   match `^--[a-zA-Z0-9_-]+$`. The list must contain that name with the
+   same case or the wildcard `--*`. Ignore entries that are not strings.
+   A list with no string entry allows no property.
 2. **Functions.** Every function in the value, at any nesting depth, is in the
    function allowlist: the legacy function's list, the math functions `abs`,
    `sign`, `round`, `mod`, `rem`, `pow`, `sqrt`, `hypot`, `log`, `exp`, `sin`,

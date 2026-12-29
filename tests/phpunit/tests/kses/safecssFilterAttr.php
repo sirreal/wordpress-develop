@@ -67,6 +67,34 @@ class Tests_Kses_SafecssFilterAttr extends WP_UnitTestCase {
 	/**
 	 * @ticket 65738
 	 */
+	public function test_explicit_custom_property_matches_case_sensitively_without_wildcard() {
+		$allowed = static function () {
+			return array( '--Accent', 'Color', array( '--*' ) );
+		};
+		add_filter( 'safe_style_css', $allowed );
+		$actual = safecss_filter_attr( '--Accent: red; --accent: blue; --other: green; COLOR: black' );
+		remove_filter( 'safe_style_css', $allowed );
+
+		$this->assertSame( '--Accent: red; color: black;', $actual );
+	}
+
+	/**
+	 * @ticket 65738
+	 */
+	public function test_explicit_custom_property_checks_decoded_name_and_value() {
+		$allowed = static function () {
+			return array( '--Accent', '--a.b' );
+		};
+		add_filter( 'safe_style_css', $allowed );
+		$actual = safecss_filter_attr( '--\41 ccent: red; --Accent: foo(1px); --a\.b: blue' );
+		remove_filter( 'safe_style_css', $allowed );
+
+		$this->assertSame( '--Accent: red;', $actual );
+	}
+
+	/**
+	 * @ticket 65738
+	 */
 	public function test_function_must_be_in_allowed_list() {
 		$this->assertSame( 'width: calc(1px);', safecss_filter_attr( 'width: calc(1px)' ) );
 		$this->assertSame( '', safecss_filter_attr( 'width: foo(1px)' ) );

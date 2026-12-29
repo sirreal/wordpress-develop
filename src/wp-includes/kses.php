@@ -4558,9 +4558,9 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  *
  * The policy:
  *
- *  - The lowercased property name is in the allowed list, whose string
- *    entries are lowercased once and whose other entries are ignored, or the
- *    list contains `--*` and the name matches `^--[a-zA-Z0-9_-]+$`.
+ *  - Ordinary property names match the allowed list case-insensitively.
+ *    A custom property name must match `^--[a-zA-Z0-9_-]+$` and either
+ *    match a list entry exactly or have `--*` in the list.
  *  - Every function at any depth is in the function allowlist.
  *  - Every URL at any depth is non-empty and unchanged by wp_kses_bad_protocol().
  *  - A non-custom property has no bare parenthesis block and no brace
@@ -4594,11 +4594,11 @@ function _safecss_filter_attr_legacy( $css, $allowed_attr ) {
  */
 function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 	$css               = (string) $css;
-	$allow_custom      = in_array( '--*', $allowed_attr, true );
+	$has_wildcard      = in_array( '--*', $allowed_attr, true );
 	$allowed_protocols = wp_allowed_protocols();
 
-	// Only string entries name properties. The processor lowercases property names; match the list the same way.
-	$allowed_attr = array_map( 'strtolower', array_filter( $allowed_attr, 'is_string' ) );
+	// Custom properties need the original case of each list entry.
+	$lowercase_attr = array_map( 'strtolower', array_filter( $allowed_attr, 'is_string' ) );
 
 	// Only the legacy parser applies this filter.
 	if ( has_filter( 'safecss_filter_attr_allow_css' ) ) {
@@ -4618,10 +4618,13 @@ function _safecss_filter_attr_declarations( $css, $allowed_attr ) {
 		$is_custom = str_starts_with( $name, '--' );
 
 		if ( $is_custom ) {
-			if ( ! $allow_custom || ! preg_match( '/^--[a-zA-Z0-9_-]+$/', $name ) ) {
+			if (
+				( ! $has_wildcard && ! in_array( $name, $allowed_attr, true ) ) ||
+				! preg_match( '/^--[a-zA-Z0-9_-]+$/', $name )
+			) {
 				continue;
 			}
-		} elseif ( ! in_array( $name, $allowed_attr, true ) ) {
+		} elseif ( ! in_array( $name, $lowercase_attr, true ) ) {
 			continue;
 		}
 
