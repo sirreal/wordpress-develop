@@ -196,6 +196,42 @@ for ( $seed = 1; $seed <= 50; $seed++ ) {
 	css_declaration_fuzz_check( empty( $failures ), "builder seed {$seed}: " . implode( ', ', $failures ) );
 }
 
+foreach ( array( 'a', ' a ', 'f(;)', '(!important)', '{a;b}', '/**/{a}/**/', '"!"', 'important', "a \\\n", 'url(a;b)', '\\!important' ) as $value ) {
+	css_declaration_fuzz_check( \CssDeclarationFuzz\EditChecks::accepts( 'x', $value ), "the model accepts the value {$value}" );
+}
+foreach ( array( '', ' ', '/**/', 'a;b', 'a;', 'a!', '!important', 'a ! important', 'f(', 'a)', '(]', '{a}{b}', '{a} b', 'a {b}', "'a\n'", "'a", 'url(a b)', 'url(a', 'a\\', '/*a' ) as $value ) {
+	css_declaration_fuzz_check( ! \CssDeclarationFuzz\EditChecks::accepts( 'x', $value ), "the model rejects the value {$value}" );
+}
+css_declaration_fuzz_check( \CssDeclarationFuzz\EditChecks::accepts( '--x', '{a} b {c}' ), 'the model accepts blocks beside other values in a custom property' );
+foreach ( array( 'a', '-a', '--a', '--1', '---', '_', "\u{E9}", "-\u{E9}" ) as $name ) {
+	css_declaration_fuzz_check( \CssDeclarationFuzz\EditChecks::is_name( $name ), "the model accepts the name {$name}" );
+}
+foreach ( array( '', '-', '--', '1a', '-1', 'a b', 'a:', "a\n", 'a\\62', "a\0", "a\xff", 'a(' ) as $name ) {
+	css_declaration_fuzz_check( ! \CssDeclarationFuzz\EditChecks::is_name( $name ), 'the model rejects the name ' . \CssDeclarationFuzz\printable_bytes( $name ) );
+}
+
+// Values generated as valid are valid under both the model and the processor.
+for ( $seed = 1; $seed <= 500; $seed++ ) {
+	$name  = 0 === $seed % 2 ? '--x' : 'x';
+	$value = \CssDeclarationFuzz\ValueGenerator::valid( new \CssDeclarationFuzz\Prng( (string) $seed, 'self-check' ), 0 === $seed % 2 );
+	css_declaration_fuzz_check( \CssDeclarationFuzz\EditChecks::accepts( $name, $value ), 'generated value is valid: ' . \CssDeclarationFuzz\printable_bytes( $value ) );
+}
+
+$operations = array();
+for ( $seed = 1; $seed <= 40; $seed++ ) {
+	$check = $collect( $failures );
+	\CssDeclarationFuzz\EditChecks::nesting_limit( $seed, $check, $operations );
+	css_declaration_fuzz_check( empty( $failures ), "nesting limit seed {$seed}: " . implode( ', ', $failures ) );
+}
+css_declaration_fuzz_check( isset( $operations['nestingLimit.within'], $operations['nestingLimit.exceeded'] ), 'both sides of the nesting limit are reachable' );
+
+// Output with a character that identifiers exclude differs from Lexbor's reading.
+$check      = $collect( $failures );
+$operations = array();
+$tokens     = \CssDeclarationFuzz\TokenChecks::tokenize( "a\u{A7}", $check, 'self-check' );
+\CssDeclarationFuzz\LexborOracle::compare( "a\u{A7}", $tokens, $check, 'serialized', $operations );
+css_declaration_fuzz_check( array( 'lexbor-serialized-excluded-character' ) === $failures, 'unescaped excluded characters in output are reported' );
+
 $exhausted = new WP_HTML_Style_Attribute_Processor( 'a: b' );
 while ( $exhausted->next_declaration() ) {
 }
@@ -210,7 +246,7 @@ for ( $seed = 1; $seed <= 300; $seed++ ) {
 	css_declaration_fuzz_check( empty( $result['failures'] ), "seed {$seed} is clean: " . json_encode( $result['failures'] ) );
 }
 
-foreach ( array( 'structured', 'mutated', 'eof-repair', 'raw-bytes', 'token-stream' ) as $bucket ) {
+foreach ( array( 'structured', 'mutated', 'eof-repair', 'raw-bytes', 'token-stream', 'token-declarations' ) as $bucket ) {
 	css_declaration_fuzz_check( isset( $buckets[ $bucket ] ), "bucket {$bucket} is reachable" );
 }
 

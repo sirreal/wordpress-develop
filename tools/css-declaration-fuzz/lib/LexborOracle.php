@@ -65,6 +65,11 @@ class LexborOracle {
 				$remaining  = self::difference( self::allow_known_endings( $rewritten, $lexbor_again, $wp_again, $known ), $wp_again );
 				$same_shape = self::boundaries( $wp ) === self::boundaries( $wp_again );
 				if ( null === $remaining && $same_shape ) {
+					// Serializer and builder output reads the same under both identifier rules.
+					if ( 'style' !== $where ) {
+						$check( false, $prefix . 'excluded-character', $detail );
+						return;
+					}
 					$known = array_merge( $known, 'both' === $cause ? array( 'nonAsciiIdent', 'hyphenInvalidByte' ) : array( $cause ) );
 					self::count_known( $operations, $known );
 					return;

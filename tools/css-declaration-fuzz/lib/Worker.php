@@ -333,6 +333,26 @@ class Worker {
 		}
 
 		$guard(
+			'edits',
+			static function () use ( $style, $seed, $check, &$operations ): void {
+				EditChecks::script( $style, $seed, $check, $operations );
+				if ( 0 === $seed % 250 ) {
+					EditChecks::nesting_limit( $seed, $check, $operations );
+				}
+			}
+		);
+
+		$guard(
+			'constructor',
+			static function () use ( $check ): void {
+				foreach ( array( true, null, '' ) as $empty ) {
+					$processor = new \WP_HTML_Style_Attribute_Processor( $empty );
+					$check( ! $processor->next_declaration() && '' === $processor->get_updated_style(), 'constructor-empty-style-mismatch' );
+				}
+			}
+		);
+
+		$guard(
 			'off-cursor-mutations',
 			static function () use ( $style, $check ): void {
 				$processor = new \WP_HTML_Style_Attribute_Processor( $style );

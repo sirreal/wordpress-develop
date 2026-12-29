@@ -7,13 +7,22 @@ class CaseGenerator {
 		$prng   = new Prng( (string) $seed, 'case' );
 		$bucket = $prng->weighted(
 			array(
-				'structured'   => 45,
-				'mutated'      => 20,
-				'eof-repair'   => 8,
-				'raw-bytes'    => 7,
-				'token-stream' => 20,
+				'structured'         => 35,
+				'mutated'            => 17,
+				'eof-repair'         => 10,
+				'raw-bytes'          => 5,
+				'token-stream'       => 15,
+				'token-declarations' => 18,
 			)
 		);
+
+		if ( 'token-declarations' === $bucket ) {
+			return array(
+				'bucket'   => $bucket,
+				'style'    => self::token_declarations( $prng ),
+				'expected' => null,
+			);
+		}
 
 		if ( 'token-stream' === $bucket ) {
 			return array(
@@ -55,18 +64,18 @@ class CaseGenerator {
 		$expected = array();
 
 		if ( $prng->chance( 30 ) ) {
-			$style .= $prng->choice( array( ';', ';; ', 'garbage;', ':bad;', '@ignored x;', '/*lead*/' ) );
+			$style .= $prng->chance( 15 ) ? '/*lead*/' : ValueGenerator::ignored_item( $prng );
 		}
 
 		for ( $i = 0; $i < $count; $i++ ) {
-			$name      = self::property( $prng );
-			$value     = self::valid_value( $prng );
+			$name      = $prng->chance( 50 ) ? self::property( $prng ) : ValueGenerator::property( $prng );
+			$value     = $prng->chance( 30 ) ? self::valid_value( $prng ) : ValueGenerator::valid( $prng, 0 === strpos( $name['decoded'], '--' ) );
 			$important = $prng->chance( 30 );
 			$before    = $prng->choice( array( '', ' ', "\t", "\n", '/*a*/', ' /*a*/ ' ) );
 			$after     = $prng->choice( array( '', ' ', "\t", '/*b*/', ' /*b*/ ' ) );
 			$priority  = '';
 			if ( $important ) {
-				$priority = $prng->choice( array( ' !important', '!IMPORTANT', ' !/**/important', " !\timportant" ) );
+				$priority = $prng->choice( array( ' !important', '!IMPORTANT', ' !/**/important', " !\timportant", "/**/!\n/**/ImPortant/**/", ' !\\69 mportant', '!importan\\000074', "\t! \\i\\m\\portant " ) );
 			}
 
 			$style .= $name['raw'] . $before . ':' . $after . $value . $priority;
@@ -81,7 +90,7 @@ class CaseGenerator {
 			);
 
 			if ( $i + 1 < $count && $prng->chance( 15 ) ) {
-				$style .= $prng->choice( array( 'garbage;', ':bad;', '@ignored;', '{};' ) );
+				$style .= ValueGenerator::ignored_item( $prng );
 			}
 		}
 
@@ -94,19 +103,11 @@ class CaseGenerator {
 
 	/** @return array{bucket:string,style:string,expected:array<int,array{name:string,important:bool}>} */
 	private static function eof_repair( Prng $prng ): array {
-		$name  = self::property( $prng );
-		$value = $prng->choice(
-			array(
-				'var(--x',
-				'calc(1px + (2%',
-				'[one {two: three',
-				'{one: [two',
-				'url(image.png',
-			)
-		);
+		$name  = $prng->chance( 50 ) ? self::property( $prng ) : ValueGenerator::property( $prng );
+		$value = ValueGenerator::left_open( $prng, 0 === strpos( $name['decoded'], '--' ) );
 		return array(
 			'bucket' => 'eof-repair',
-			'style'  => $name['raw'] . ': ' . $value,
+			'style'  => $name['raw'] . $prng->choice( array( ':', ': ', ':/**/' ) ) . $value,
 			'expected' => array(
 				array(
 					'name'      => $name['decoded'],
@@ -218,8 +219,10 @@ class CaseGenerator {
 	public static function token_stream( Prng $prng ): string {
 		$css   = '';
 		$count = $prng->int( 1, 24 );
+		// Comments keep tokens apart that the serializer must also keep apart.
+		$separator = $prng->chance( 30 ) ? '/**/' : '';
 		for ( $i = 0; $i < $count; $i++ ) {
-			$css .= self::token_fragment( $prng );
+			$css .= self::token_fragment( $prng ) . $separator;
 		}
 
 		if ( $prng->chance( 40 ) ) {
@@ -233,20 +236,40 @@ class CaseGenerator {
 		return substr( $css, 0, 512 );
 	}
 
+	/** Writes declarations with token streams as values, so most values have adjacent or malformed tokens. */
+	private static function token_declarations( Prng $prng ): string {
+		$style = '';
+		$count = $prng->int( 1, 4 );
+		for ( $i = 0; $i < $count; $i++ ) {
+			$style .= ValueGenerator::property( $prng )['raw'] . $prng->choice( array( ':', ': ', ' :', '/**/:/**/' ) );
+			for ( $j = $prng->int( 0, 6 ); $j > 0; $j-- ) {
+				$style .= self::token_fragment( $prng );
+			}
+			$style .= $prng->choice( array( '', '', '', '!important', ' ! important ', '!important!important', '!importan\\74 ', '!important x', '!x', '!', '(!important', '!important/*' ) );
+			if ( $i + 1 < $count ) {
+				$style .= $prng->choice( array( ';', ';', '; ', ')}];', '";', "\n;" ) );
+			}
+		}
+		if ( $prng->chance( 40 ) ) {
+			$style .= $prng->choice( self::EOF_TAILS );
+		}
+		return substr( $style, 0, 512 );
+	}
+
 	/** Fragments that leave a token or block open at the end of the input. */
 	private const EOF_TAILS = array(
-		'"open', "'open\\", '"', 'url(', 'url(a', 'URL(a b', 'url(a\\', 'url( ', '/*', '/* open *', 'calc(1px', 'f([{', 'a\\', '#a\\', '@x\\', '1px\\', '\\', 'uRl(x', 'url("a', 'u\\72l(a', '-\\', '--\\', '"\\', "'a\\\r",
+		'"open', "'open\\", '"', 'url(', 'url(a', 'URL(a b', 'url(a\\', 'url( ', '/*', '/* open *', 'calc(1px', 'f([{', 'a\\', '#a\\', '@x\\', '1px\\', '\\', 'uRl(x', 'url("a', 'u\\72l(a', '-\\', '--\\', '"\\', "'a\\\r", 'url(a ', "url(a\n\t", "url(\n", 'url(a\\\\', "\"a\\\n", "\"a\\\r\n", "'a\\\f", '"a\\\\', '/*/', '1e', '1e+', '+', '-', '.', '+.', '-.', '<!-', '<!', '--', '#', '#-', '@', '@-', 'é', "\xe2\x82", "a\xf0\x9f", '[(', '{[',
 	);
 
 	/** Token fragments grouped by the tokenizer paths they reach. */
 	private const TOKEN_FRAGMENTS = array(
 		'ident'       => array( 'a', 'Foo', '-x', '--', '--x', '-', '_a', 'é', '中文', "\u{00A0}", "\u{FEFF}", "\u{2028}", "\u{10FFFF}", 'e3', 'E-3', 'important', 'inherit' ),
-		'escape'      => array( '\\', '\\41', '\\41 ', '\\0', '\\0 ', '\\110000', '\\d800 ', '\\DFFF', '\\\n', "\\\r\n", "\\\f", '\\fffff', '\\FFFFFFF', '\\g', "\\\0", "\\\x80", '\\é', '\\ ', '\\-', '\\2d', '\\30 ', '\\\\' ),
-		'number'      => array( '1', '-1', '+.5', '1e3', '1E-3', '1e', '1.', '.5%', '10px', '1\\65 3', '1e3px', '0x', '+', '.', '-.5em', '1e+', '1e-x', '-0', '+-1', '9999999999999999999', '1--a', '1\\', '50%' ),
-		'string'      => array( '"a"', "'b'", '"a\\"b"', "\"x\\\n y\"", "\"bad\n", "'bad\r", "\"bad\f", '"\\', '"a\\', '""', "''", '"\\0"', '"é"', "\"\0\"", '"\\22"' ),
-		'url'         => array( 'url(a)', 'uRl(a b)', 'URL( x )', 'url("q")', "url( 'q' )", "url(a'b)", 'url(a(b)', 'url(\\29 )', 'url()', 'url( )', 'u\\72l(x)', '\\75 rl(x)', 'url(a\\)', "url(\0)", "url(\x7f)", 'url(a"b)', "url(a\nb)", 'url(é)', 'url(a\\\n)' ),
-		'function'    => array( 'calc(', 'rgb(', 'VAR(', 'f\\(', 'URL(', 'a(', '-x(', '--y(', '\\66(', 'é(' ),
-		'punctuation' => array( '(', ')', '[', ']', '{', '}', ':', ';', ',', '<!--', '-->', '<!-', '<!', '--!>', '@', '@media', '@-x', '@--', '@1', '@\\31', '#', '#a', '#1a', '#-', '#--', '#-1', '#\\31', '#é', '!', '%', '*', '/', '<', '>', '&', '|', '~', '$', '^', '=', 'u+1', 'U+0-7F', '!important' ),
+		'escape'      => array( '\\', '\\41', '\\41 ', '\\0', '\\0 ', '\\110000', '\\d800 ', '\\DFFF', '\\\n', "\\\r\n", "\\\f", '\\fffff', '\\FFFFFFF', '\\g', "\\\0", "\\\x80", '\\é', '\\ ', '\\-', '\\2d', '\\30 ', '\\\\', "\\\r", '\\D7FF ', '\\d800', '\\dfff ', '\\e000 ', '\\10ffff ', "\\41\r\n", "\\41\f", "\\\u{FFFF}", 'a\\', '\\9', '\\a ', '\\20 ' ),
+		'number'      => array( '1', '-1', '+.5', '1e3', '1E-3', '1e', '1.', '.5%', '10px', '1\\65 3', '1e3px', '0x', '+', '.', '-.5em', '1e+', '1e-x', '-0', '+-1', '9999999999999999999', '1--a', '1\\', '50%', '0', '9', '.0', '.9', '+0', '-9', '+.0', '-.9', '1.0', '1.9', '1e0', '1e9', '1e+0', '1e-9', '+.', '-.', '-.a', '09', '1e1e1', '1.5.5', '1E9x', '1-', '1-\\', '1%%' ),
+		'string'      => array( '"a"', "'b'", '"a\\"b"', "\"x\\\n y\"", "\"bad\n", "'bad\r", "\"bad\f", '"\\', '"a\\', '""', "''", '"\\0"', '"é"', "\"\0\"", '"\\22"', "\"a\\\r\nb\"", "'a\\\rb'", "\"a\\\fb\"", "\"\\\n\\\n\"", "\"a\\\n\\41 \"", "'\x01'", "\"\xff\"", "'\\''", '"\\d800 "', "'\\\0'" ),
+		'url'         => array( 'url(a)', 'uRl(a b)', 'URL( x )', 'url("q")', "url( 'q' )", "url(a'b)", 'url(a(b)', 'url(\\29 )', 'url()', 'url( )', 'u\\72l(x)', '\\75 rl(x)', 'url(a\\)', "url(\0)", "url(\x7f)", 'url(a"b)', "url(a\nb)", 'url(é)', 'url(a\\\n)', "url(\x01)", "url(\x08)", "url(\x0b)", "url(\x0e)", "url(\x1f)", "url(\xff)", "url(a\t\n)", "url(\r\na\f)", 'url(a\\)b)', 'url(a b\\)c)', 'url(\\41 b)', 'url(a\\', 'url(/**/)', "url(\n\"q\")", "url(\t 'q')", 'url(;)', 'url({)', 'url(a\\20 b)', 'url(\\1 b)', 'url(\\a )', 'url(\\7f)', 'url(\\0)' ),
+		'function'    => array( 'calc(', 'rgb(', 'VAR(', 'f\\(', 'URL(', 'a(', '-x(', '--y(', '\\66(', 'é(', '--(', 'url-prefix(', 'url\\(' ),
+		'punctuation' => array( '(', ')', '[', ']', '{', '}', ':', ';', ',', '<!--', '-->', '<!-', '<!', '--!>', '@', '@media', '@-x', '@--', '@1', '@\\31', '#', '#a', '#1a', '#-', '#--', '#-1', '#\\31', '#é', '!', '%', '*', '/', '<', '>', '&', '|', '~', '$', '^', '=', 'u+1', 'U+0-7F', '!important', '</**/!/**/--x', '</**/!/**/--', '<!/**/--', '</**/!--', '--/**/>', '-/**/->', '-/**/-/**/>', '-+>', '- >', '-.>', '->', '<!x-', '<!-x', '<--' ),
 		'comment'     => array( '/*c*/', '/**/', '/*/', '/***/', "/*\0*/", "/*\r\n*/", '/*"*/' ),
 		'whitespace'  => array( ' ', "\t", "\n", "\r", "\r\n", "\f", '  ', "\n\r" ),
 		'bytes'       => array( "\0", "\x80", "\xc0", "\xc0\x80", "\xff", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82", "\xf0\x9f", "\x7f", "\x01", "\x0b" ),
@@ -275,10 +298,10 @@ class CaseGenerator {
 	public static function builder_value( int $seed ): string {
 		$prng  = new Prng( (string) $seed, 'builder' );
 		$parts = array(
-			'a', 'Z', '0', '9', '-', '--', '_', ' ', '"', "'", '\\', '(', ')', ';', ':', ',', '{', '}', '<', '>', '&', '#', '@', '.', '+', '%', '*', '/', '!', 'e', 'E',
+			'a', 'z', 'A', 'Z', '0', '9', '-', '--', '_', ' ', '"', "'", '\\', '(', ')', ';', ':', ',', '{', '}', '<', '>', '&', '#', '@', '.', '+', '%', '*', '/', '!', 'e', 'E',
 			"\0", "\t", "\n", "\r", "\f", "\x01", "\x1f", "\x7f",
 			"\x80", "\xc0", "\xc0\x80", "\xff", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82",
-			'é', '中', "\u{00A0}", "\u{00B7}", "\u{00D7}", "\u{037E}", "\u{200B}", "\u{200C}", "\u{2028}", "\u{FEFF}", "\u{FFFD}", "\u{FFFE}", "\u{1F600}", "\u{10FFFF}",
+			'é', '中', "\u{80}", "\u{B6}", "\u{B8}", "\u{BF}", "\u{C0}", "\u{D6}", "\u{D8}", "\u{F6}", "\u{F7}", "\u{F8}", "\u{37D}", "\u{37F}", "\u{1FFF}", "\u{2000}", "\u{200D}", "\u{200E}", "\u{203E}", "\u{203F}", "\u{2040}", "\u{2041}", "\u{206F}", "\u{2070}", "\u{218F}", "\u{2190}", "\u{2BFF}", "\u{2C00}", "\u{2FEF}", "\u{2FF0}", "\u{3000}", "\u{3001}", "\u{D7FF}", "\u{E000}", "\u{F8FF}", "\u{F900}", "\u{FDCF}", "\u{FDD0}", "\u{FDEF}", "\u{FDF0}", "\u{FFFF}", "\u{10000}", "\u{00A0}", "\u{00B7}", "\u{00D7}", "\u{037E}", "\u{200B}", "\u{200C}", "\u{2028}", "\u{FEFF}", "\u{FFFD}", "\u{FFFE}", "\u{1F600}", "\u{10FFFF}",
 		);
 
 		$value = '';

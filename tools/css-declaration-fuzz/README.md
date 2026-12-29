@@ -29,22 +29,32 @@ seven heads. `state.json` records the branch and SHA of each run.
 
 ## Inputs
 
-Each deterministic seed selects one of five buckets:
+Each deterministic seed selects one of six buckets:
 
-- `structured` (45%): valid generated declaration lists with an independent
-  expected sequence of property names and priorities;
-- `mutated` (20%): structured input damaged by truncation, deletion,
+- `structured` (35%): valid generated declaration lists with an independent
+  expected sequence of property names and priorities. Names have random
+  escapes, values nest blocks and functions, and ignored items, including
+  at-rules with `{}` blocks, come between declarations;
+- `mutated` (17%): structured input damaged by truncation, deletion,
   duplication, control bytes, invalid UTF-8, or syntax insertion;
-- `eof-repair` (8%): declarations with functions or blocks implicitly closed at
-  EOF;
-- `raw-bytes` (7%): arbitrary bounded byte strings biased toward CSS syntax;
-- `token-stream` (20%): concatenated CSS fragments that reach escapes, NUL,
+- `eof-repair` (10%): one declaration with blocks, strings, URLs, comments or
+  escapes left open at EOF;
+- `raw-bytes` (5%): arbitrary bounded byte strings biased toward CSS syntax;
+- `token-stream` (15%): concatenated CSS fragments that reach escapes, NUL,
   invalid UTF-8, CR/LF/FF, non-ASCII names, mixed-case `url(`, every token
-  type, and strings, URLs, comments, escapes and blocks left open at EOF.
+  type, and strings, URLs, comments, escapes and blocks left open at EOF. In
+  30% of them a comment separates every fragment;
+- `token-declarations` (18%): declarations whose values are those fragments,
+  with usual and malformed priorities.
+
+`lib/ValueGenerator.php` generates the names and values. Its `valid()` values
+are valid by construction; `any()` values and `any_name()` names may not be.
+Edits use both kinds.
 
 Builder checks take a separate value per seed (`CaseGenerator::builder_value()`)
 built from quotes, `\`, CSS punctuation, controls, NUL, invalid UTF-8 and
-non-ASCII code points inside and outside the CSS ident ranges.
+the non-ASCII code points at both sides of every boundary of the CSS ident
+ranges.
 
 ## What is checked
 
@@ -79,11 +89,25 @@ Every case, on the generated style:
   visit it;
 - unsafe property names, top-level semicolons, top-level `!important`, bad
   strings, and unclosed mutation values are rejected;
+- `edits-*`: up to 12 random calls (advance, find by name, set a value or
+  priority, remove, append, read the output, clone) give the same results as a
+  model of the declaration list. The model decides which generated names and
+  values an edit accepts, and compares the name, priority and value tokens of
+  every declaration, not only the edited one. A value that was not set keeps
+  its source text. `failures.ndjson` has the calls in `detail.trace`;
+- `nesting-limit-*` (one seed in 250): a style and a value nested to one block
+  below, at and above `MAX_NESTING_DEPTH` are read, edited and written as
+  documented;
+- `range-*`: `create_range_processor()` between two token boundaries reads the
+  tokens between them, and refuses a range outside its parent;
+- `preprocess-range-*`, `decode-range-*`: decoding text gives the same result as
+  decoding it after the standard's input preprocessing;
 - `builder-*`: `WP_CSS_Builder::string()`, `url()`, `ident()` (as an ident,
   function name, at-keyword and id hash) and `escape_name()` (as a hash)
   re-tokenize to exactly the intended tokens with the intended decoded value
   (invalid UTF-8 scrubbed, NUL as U+FFFD), and string and URL values appended
-  to a declaration read back through `get_value_tokens()`.
+  to a declaration read back through `get_value_tokens()`. Identifiers escape
+  each non-ASCII character that the CSS Syntax draft excludes, and no other.
 
 - `lexbor-*`: Lexbor reads the same tokens as `WP_CSS_Token_Processor` from the
   generated style, the serializer output and every builder output. See below.
@@ -92,8 +116,8 @@ Every case, on the generated style:
 
 The oracle compares tokens, declaration names, priorities and serialized values,
 not property-specific value semantics. Tokenizing and declaration traversal have
-an independent oracle. The mutation checks compare the style attribute processor
-with the generated model and with itself.
+an independent oracle. The edit checks have only the model, which reads tokens
+with `WP_CSS_Token_Processor`.
 
 ## Lexbor oracle
 
@@ -127,6 +151,10 @@ Four differences are known. They are counted in `state.json` under
 | `lexborKnown.stringEndsInBackslash` | a string open at the end of input, ending in `\` | adds U+FFFD to the value | adds nothing, as the standard says |
 | `lexborKnown.urlAtEnd` | `url(` and any whitespace at the end of input | a function token | a URL token, as the standard says |
 | `lexborKnown.hyphenInvalidByte` | `-` and then some invalid UTF-8 | does not start an identifier | starts one, because the bytes decode to U+FFFD |
+
+The first is allowed only in generated styles. The serializer and the builder
+escape those characters, so one in their output is a failure
+(`lexbor-<what>-excluded-character`).
 
 For the first and last, the input is compared again with those characters
 replaced by permitted ones of the same byte length. WordPress must read the same
@@ -181,8 +209,8 @@ must be positive), `--duration-seconds N` (default 120; 0 means no time limit),
 chunk), `--output-dir DIR` and `--stop-on-failure`. The run stops at whichever
 of `--max-seeds` and `--duration-seconds` comes first. The runner has no lane
 option: run one runner per lane with disjoint seed ranges, each with its own
-output directory. One lane runs about 600 seeds per second on an Apple Silicon
-Mac, so a 7200-second lane uses under 5,000,000 seeds:
+output directory. One lane runs about 300 seeds per second on an Apple Silicon
+Mac, so a 7200-second lane uses under 3,000,000 seeds:
 
 ```sh
 sh tools/css-declaration-fuzz/lexbor/build.sh

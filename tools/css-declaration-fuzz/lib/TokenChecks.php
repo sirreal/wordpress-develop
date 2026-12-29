@@ -134,6 +134,8 @@ class TokenChecks {
 
 		LexborOracle::compare( $css, $tokens, $check, 'style', $operations );
 		self::check_completeness( $css, $tokens, $check );
+		self::check_ranges( $css, $tokens, $check );
+		self::check_decoding( $css, $check );
 		$operations['tokenRoundtrip.checked'] = 1;
 		if ( ! empty( $tokens ) && ! end( $tokens )->is_complete_token() ) {
 			$operations['tokenRoundtrip.incompleteLastToken'] = 1;
@@ -183,6 +185,62 @@ class TokenChecks {
 			'serialize-not-idempotent',
 			array( 'serialized' => printable_bytes( $serialized ), 'again' => printable_bytes( $again ) )
 		);
+	}
+
+	/**
+	 * Checks that a range between two token boundaries has the tokens between
+	 * them, and that a range outside the CSS or the parent range is refused.
+	 *
+	 * @param WP_CSS_Token[]                    $tokens
+	 * @param callable(bool,string,array):void $check
+	 */
+	private static function check_ranges( string $css, array $tokens, callable $check ): void {
+		$prng     = new Prng( $css, 'ranges' );
+		$count    = count( $tokens );
+		$first    = $prng->int( 0, $count );
+		$last     = $prng->int( $first, $count );
+		$start    = $first < $count ? $tokens[ $first ]->get_start() : strlen( $css );
+		$end      = $last < $count ? $tokens[ $last ]->get_start() : strlen( $css );
+		$detail   = array( 'start' => $start, 'length' => $end - $start );
+		$range    = WP_CSS_Token_Processor::create( $css )->create_range_processor( $start, $end - $start );
+		$expected = array_slice( $tokens, $first, $last - $first );
+		foreach ( $expected as $token ) {
+			$actual = null !== $range && $range->next_token() ? $range->get_token() : null;
+			if ( null === $actual || self::describe( $token ) !== self::describe( $actual ) || $token->get_start() !== $actual->get_start() || $token->get_length() !== $actual->get_length() || $token->is_complete_token() !== $actual->is_complete_token() ) {
+				$check( false, 'range-token-mismatch', $detail + array( 'expected' => self::describe( $token ), 'actual' => null === $actual ? null : self::describe( $actual ) ) );
+				return;
+			}
+		}
+		$check( null !== $range && ! $range->next_token(), 'range-continued-past-end', $detail );
+		$check( null !== $range && null !== $range->create_range_processor( $start, $end - $start ) && null !== $range->create_range_processor( $end, 0 ), 'range-equal-to-parent-refused', $detail );
+		$check(
+			null !== $range
+				&& null === $range->create_range_processor( $start - 1, 1 )
+				&& null === $range->create_range_processor( $start, $end - $start + 1 )
+				&& null === $range->create_range_processor( $end + 1, 0 )
+				&& null === $range->create_range_processor( $start, -1 ),
+			'range-outside-parent-accepted',
+			$detail
+		);
+	}
+
+	/**
+	 * Checks preprocess_range() against the standard's preprocessing, and
+	 * that decode_range() reads text as if it were preprocessed first.
+	 *
+	 * @param callable(bool,string,array):void $check
+	 */
+	private static function check_decoding( string $css, callable $check ): void {
+		$length       = strlen( $css );
+		$preprocessed = str_replace( array( "\r\n", "\r", "\f", "\0" ), array( "\n", "\n", "\n", "\u{FFFD}" ), wp_scrub_utf8( $css ) );
+		$check( $preprocessed === WP_CSS_Token_Processor::preprocess_range( $css, 0, $length ), 'preprocess-range-mismatch' );
+		foreach ( array( false, true ) as $string_escapes ) {
+			$check(
+				WP_CSS_Token_Processor::decode_range( $css, 0, $length, $string_escapes ) === WP_CSS_Token_Processor::decode_range( $preprocessed, 0, strlen( $preprocessed ), $string_escapes ),
+				'decode-range-preprocessing-mismatch',
+				array( 'stringEscapes' => $string_escapes )
+			);
+		}
 	}
 
 	/**
@@ -282,6 +340,18 @@ class TokenChecks {
 			'#' . $ident,
 			array( array( 'type' => WP_CSS_Token_Processor::TOKEN_HASH, 'value' => $expected, 'flag' => WP_CSS_Token_Processor::FLAG_HASH_ID ) )
 		);
+
+		// Every character that identifiers exclude is escaped, and no permitted one is.
+		$unescaped = static function ( string $css ): string {
+			return preg_replace( '/[\x00-\x7F]+/', '', preg_replace( '/\\\\[0-9A-Fa-f]{1,6}\s?/', '', $css ) );
+		};
+		$permitted = '';
+		foreach ( mb_str_split( preg_replace( '/[\x00-\x7F]+/', '', $expected ), 1, 'UTF-8' ) as $character ) {
+			$permitted .= LexborOracle::replace_excluded_characters( $character ) === $character ? $character : '';
+		}
+		$check( $permitted === $unescaped( $ident ), 'builder-ident-escaping-mismatch', $detail + array( 'css' => $ident ) );
+		$check( $permitted === $unescaped( WP_CSS_Builder::escape_name( $value ) ), 'builder-name-escaping-mismatch', $detail );
+
 		$expect( 'hash', '#' . WP_CSS_Builder::escape_name( $value ), array( array( 'type' => WP_CSS_Token_Processor::TOKEN_HASH, 'value' => $expected ) ) );
 
 		// Builder output used as a declaration value reads back as the same token.
