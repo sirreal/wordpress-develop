@@ -595,6 +595,160 @@ class Tests_CssApi_WpCssTokenProcessor extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Tests which non-ASCII code points belong to an identifier.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_non_ascii_code_points
+	 *
+	 * @covers ::next_token
+	 *
+	 * @param string $character Non-ASCII character.
+	 * @param bool   $is_ident  Whether the character is an ident code point.
+	 */
+	public function test_non_ascii_code_points_in_identifiers( string $character, bool $is_ident ): void {
+		$ident = WP_CSS_Token_Processor::TOKEN_IDENT;
+		$delim = WP_CSS_Token_Processor::TOKEN_DELIM;
+
+		$this->assertSame(
+			$is_ident
+				? array( array( $ident, "{$character}a" ) )
+				: array( array( $delim, $character ), array( $ident, 'a' ) ),
+			array_map( 'array_values', self::collect_tokens( "{$character}a", array( 'type', 'raw' ) ) ),
+			'Failed at the start of an identifier.'
+		);
+
+		$this->assertSame(
+			$is_ident
+				? array( array( $ident, "a{$character}b" ) )
+				: array( array( $ident, 'a' ), array( $delim, $character ), array( $ident, 'b' ) ),
+			array_map( 'array_values', self::collect_tokens( "a{$character}b", array( 'type', 'raw' ) ) ),
+			'Failed inside an identifier.'
+		);
+	}
+
+	/**
+	 * Data provider for test_non_ascii_code_points_in_identifiers().
+	 *
+	 * The code points on both sides of each range boundary.
+	 *
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
+	 *
+	 * @return array[]
+	 */
+	public static function data_non_ascii_code_points(): array {
+		return array(
+			'U+00B6'        => array( "\u{B6}", false ),
+			'U+00B7'        => array( "\u{B7}", true ),
+			'U+00B8'        => array( "\u{B8}", false ),
+			'U+00BF'        => array( "\u{BF}", false ),
+			'U+00C0'        => array( "\u{C0}", true ),
+			'U+00D6'        => array( "\u{D6}", true ),
+			'U+00D7'        => array( "\u{D7}", false ),
+			'U+00D8'        => array( "\u{D8}", true ),
+			'U+00F6'        => array( "\u{F6}", true ),
+			'U+00F7'        => array( "\u{F7}", false ),
+			'U+00F8'        => array( "\u{F8}", true ),
+			'U+037D'        => array( "\u{37D}", true ),
+			'U+037E'        => array( "\u{37E}", false ),
+			'U+037F'        => array( "\u{37F}", true ),
+			'U+1FFF'        => array( "\u{1FFF}", true ),
+			'U+2000'        => array( "\u{2000}", false ),
+			'U+200B'        => array( "\u{200B}", false ),
+			'U+200C'        => array( "\u{200C}", true ),
+			'U+200D'        => array( "\u{200D}", true ),
+			'U+200E'        => array( "\u{200E}", false ),
+			'U+203E'        => array( "\u{203E}", false ),
+			'U+203F'        => array( "\u{203F}", true ),
+			'U+2040'        => array( "\u{2040}", true ),
+			'U+2041'        => array( "\u{2041}", false ),
+			'U+206F'        => array( "\u{206F}", false ),
+			'U+2070'        => array( "\u{2070}", true ),
+			'U+218F'        => array( "\u{218F}", true ),
+			'U+2190'        => array( "\u{2190}", false ),
+			'U+2BFF'        => array( "\u{2BFF}", false ),
+			'U+2C00'        => array( "\u{2C00}", true ),
+			'U+2FEF'        => array( "\u{2FEF}", true ),
+			'U+2FF0'        => array( "\u{2FF0}", false ),
+			'U+3000'        => array( "\u{3000}", false ),
+			'U+3001'        => array( "\u{3001}", true ),
+			'U+D7FF'        => array( "\u{D7FF}", true ),
+			'U+E000'        => array( "\u{E000}", false ),
+			'U+F8FF'        => array( "\u{F8FF}", false ),
+			'U+F900'        => array( "\u{F900}", true ),
+			'U+FDCF'        => array( "\u{FDCF}", true ),
+			'U+FDD0'        => array( "\u{FDD0}", false ),
+			'U+FDEF'        => array( "\u{FDEF}", false ),
+			'U+FDF0'        => array( "\u{FDF0}", true ),
+			'U+FFFD'        => array( "\u{FFFD}", true ),
+			'U+FFFE'        => array( "\u{FFFE}", false ),
+			'U+FFFF'        => array( "\u{FFFF}", false ),
+			'U+10000'       => array( "\u{10000}", true ),
+			'U+10FFFF'      => array( "\u{10FFFF}", true ),
+
+			// Preprocessing replaces the byte with U+FFFD.
+			'invalid UTF-8' => array( "\xFF", true ),
+		);
+	}
+
+	/**
+	 * Tests that a `#` followed by a code point that is not an ident code point is a delim token.
+	 *
+	 * @ticket 65738
+	 *
+	 * @covers ::next_token
+	 */
+	public function test_hash_sign_before_non_ident_code_point_is_a_delim(): void {
+		$this->assertSame(
+			array(
+				array(
+					'type' => WP_CSS_Token_Processor::TOKEN_DELIM,
+					'raw'  => '#',
+				),
+				array(
+					'type' => WP_CSS_Token_Processor::TOKEN_DELIM,
+					'raw'  => "\u{D7}",
+				),
+			),
+			self::collect_tokens( "#\u{D7}", array( 'type', 'raw' ) )
+		);
+	}
+
+	/**
+	 * Tests that an escape keeps a code point in an identifier that cannot appear there unescaped.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_escaped_non_ident_code_points
+	 *
+	 * @covers ::next_token
+	 */
+	public function test_escaped_non_ident_code_point_stays_in_the_identifier( string $css, string $expected_value ): void {
+		$tokens = self::collect_tokens( $css, array( 'type', 'raw', 'value' ) );
+
+		$this->assertSame(
+			array(
+				array(
+					'type'  => WP_CSS_Token_Processor::TOKEN_IDENT,
+					'raw'   => $css,
+					'value' => $expected_value,
+				),
+			),
+			$tokens
+		);
+	}
+
+	/**
+	 * Data provider for test_escaped_non_ident_code_point_stays_in_the_identifier().
+	 *
+	 * @return array[]
+	 */
+	public static function data_escaped_non_ident_code_points(): array {
+		return array(
+			'character after a backslash' => array( "a\\\u{D7}b", "a\u{D7}b" ),
+			'hex escape at the start'     => array( '\\d7 b', "\u{D7}b" ),
+		);
+	}
+
+	/**
 	 * Legacy test to ensure basic tokenization still works.
 	 */
 	public function test_tokenize_labels_core_tokens(): void {

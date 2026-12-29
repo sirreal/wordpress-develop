@@ -1889,10 +1889,24 @@
 		"tokens": [
 			{
 				"type": "ident-token",
-				"raw": "Iv1\u0000B",
+				"raw": "Iv1",
 				"startIndex": 0,
+				"endIndex": 3,
+				"value": "Iv1"
+			},
+			{
+				"type": "delim-token",
+				"raw": "",
+				"startIndex": 3,
+				"endIndex": 6,
+				"value": ""
+			},
+			{
+				"type": "ident-token",
+				"raw": "\u0000B",
+				"startIndex": 6,
 				"endIndex": 8,
-				"value": "Iv1�B"
+				"value": "�B"
 			},
 			{
 				"type": "}-token",
@@ -2600,11 +2614,18 @@
 		"css": "-§\n",
 		"tokens": [
 			{
-				"type": "ident-token",
-				"raw": "-§",
+				"type": "delim-token",
+				"raw": "-",
 				"startIndex": 0,
+				"endIndex": 1,
+				"value": "-"
+			},
+			{
+				"type": "delim-token",
+				"raw": "§",
+				"startIndex": 1,
 				"endIndex": 3,
-				"value": "-§"
+				"value": "§"
 			},
 			{
 				"type": "whitespace-token",
@@ -2619,11 +2640,18 @@
 		"css": "-×\n",
 		"tokens": [
 			{
-				"type": "ident-token",
-				"raw": "-×",
+				"type": "delim-token",
+				"raw": "-",
 				"startIndex": 0,
+				"endIndex": 1,
+				"value": "-"
+			},
+			{
+				"type": "delim-token",
+				"raw": "×",
+				"startIndex": 1,
 				"endIndex": 3,
-				"value": "-×"
+				"value": "×"
 			},
 			{
 				"type": "whitespace-token",

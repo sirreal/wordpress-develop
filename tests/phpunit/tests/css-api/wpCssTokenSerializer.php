@@ -205,6 +205,37 @@ class Tests_CssApi_WpCssTokenSerializer extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Tests that serialize() separates a non-ASCII delim from the tokens an ident is separated from.
+	 *
+	 * Browsers accept every non-ASCII code point in an identifier, so a delim
+	 * such as `×` next to `a` reads there as one ident.
+	 *
+	 * @ticket 65738
+	 * @dataProvider data_non_ascii_delims
+	 *
+	 * @covers ::serialize
+	 */
+	public function test_non_ascii_delim_is_separated_like_an_ident( string $css, string $expected ): void {
+		$this->assertSame( $expected, WP_CSS_Token_Serializer::serialize( self::tokenize( $css ) ) );
+		$this->assertSame( self::significant_tokens( $css ), self::significant_tokens( $expected ), 'The output must read as the same tokens.' );
+	}
+
+	/**
+	 * Data provider for test_non_ascii_delim_is_separated_like_an_ident().
+	 *
+	 * @return array[]
+	 */
+	public static function data_non_ascii_delims(): array {
+		return array(
+			'before an ident'       => array( "\u{D7}a", "\u{D7}/**/a" ),
+			'after an ident'        => array( "a\u{D7}", "a/**/\u{D7}" ),
+			'before another delim'  => array( "\u{D7}\u{2605}", "\u{D7}/**/\u{2605}" ),
+			'before a parenthesis'  => array( "\u{D7}()", "\u{D7}/**/()" ),
+			'before a percent sign' => array( "\u{D7}%", "\u{D7}%" ),
+		);
+	}
+
+	/**
 	 * Tests that serialize() drops comments and writes each whitespace run as one space.
 	 *
 	 * @ticket 65738
