@@ -2649,6 +2649,8 @@ CSS;
 	 */
 	public static function data_parse_single_token(): array {
 		return array(
+			'escaped backslash'            => array( 'a\\\\', WP_CSS_Token_Processor::TOKEN_IDENT, 'a\\\\' ),
+			'hex escape with space'        => array( 'a\\62 ', WP_CSS_Token_Processor::TOKEN_IDENT, 'a\\62 ' ),
 			'dimension'                    => array( '45deg', WP_CSS_Token_Processor::TOKEN_DIMENSION, '45deg' ),
 			'number'                       => array( '0', WP_CSS_Token_Processor::TOKEN_NUMBER, '0' ),
 			'percentage'                   => array( '50%', WP_CSS_Token_Processor::TOKEN_PERCENTAGE, '50%' ),
@@ -2681,6 +2683,11 @@ CSS;
 	 */
 	public static function data_parse_single_token_rejects(): array {
 		return array(
+			'unterminated string'  => array( '"a' ),
+			'unterminated url'     => array( 'url(a' ),
+			'unterminated bad url' => array( 'url(a b' ),
+			'escape in ident'      => array( 'a\\' ),
+			'escape in dimension'  => array( '1px\\' ),
 			'empty'                => array( '' ),
 			'whitespace only'      => array( '   ' ),
 			'comment only'         => array( '/* a */' ),

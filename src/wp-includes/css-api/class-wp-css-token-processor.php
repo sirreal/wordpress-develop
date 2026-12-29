@@ -949,11 +949,11 @@ final class WP_CSS_Token_Processor {
 	}
 
 	/**
-	 * Parses CSS that is exactly one token, other than whitespace or a comment.
+	 * Parses CSS that is one complete token other than whitespace or a comment.
 	 *
-	 * Any other text in the CSS, including whitespace or a comment before or
-	 * after the token, returns null. Use this to check a value that must be
-	 * one token, such as a length or an angle.
+	 * Whitespace and comments around the token count as extra tokens.
+	 * The caller must check the token type. For example, a function token
+	 * such as `calc(` is complete even if the function has no closing `)`.
 	 *
 	 * Example:
 	 *
@@ -970,9 +970,11 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @since 7.3.0
 	 *
+	 * @see WP_CSS_Token::is_complete_token()
+	 *
 	 * @param string $css CSS source to parse.
-	 * @return WP_CSS_Token|null The token, or null when the CSS is not exactly one token
-	 *                           or the token is whitespace or a comment.
+	 * @return WP_CSS_Token|null The complete token, or null for whitespace, a comment,
+	 *                           an incomplete token or any other token count.
 	 */
 	public static function parse_single_token( string $css ): ?WP_CSS_Token {
 		$processor = new self( $css );
@@ -985,7 +987,7 @@ final class WP_CSS_Token_Processor {
 		}
 
 		$token = $processor->get_token();
-		return $processor->next_token() ? null : $token;
+		return $token->is_complete_token() && ! $processor->next_token() ? $token : null;
 	}
 
 	/**
