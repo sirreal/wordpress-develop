@@ -32,6 +32,11 @@ proven equivalent.
 No WordPress defect appeared. The final generator ran 42,000 seeds from
 1604000001 and 20,000 from 1605000001 with no failures or crashes.
 
+After merging `css-token-style-attr-processor` at `dde6745bb2`, which has the
+serializer from #130, 100,000 seeds had no failures or crashes: 25,000 each from
+1606000001, 1606100001, 1606200001 and 1606300001. The `css-api` and `html-api`
+PHPUnit groups pass.
+
 ## Declarations compared with Lexbor
 
 Date: 2026-12-23

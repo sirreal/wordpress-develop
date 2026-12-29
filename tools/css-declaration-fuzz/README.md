@@ -14,18 +14,15 @@ their UTF-8 helpers directly, so no database or `wp-tests-config.php` is needed.
 This branch adds only `tools/css-declaration-fuzz/` on top of merges of these
 heads (sirreal/wordpress-develop PRs):
 
-| branch | PR | head |
+| branch | PRs | head |
 |---|---|---|
-| `css-api/style-ident-builder` (style attribute processor, on `css-token-style-attr-processor` `f3d202843a` and `css-api/css-token-processor-foundations` `b36731547a`) | #127 | `ed849c7848` |
-| `css-api/token-flags` | #125 | `4a27e5aa1b` |
-| `css-api/serializer-builder` | #130 | `f32ef6c349` |
+| `css-token-style-attr-processor` | #125, #127, #130, #136 and #143, all merged | `dde6745bb2` |
 | `css-api/comment-token` | #126 | `b07eb64790` |
 | `css-api/function-case-tests` | #133 | `2c92c67582` |
 | `css-api/tokenizer-corpus-140` | #124 | `70bcf14cac` |
-| `css-api/style-two-blocks` | #143 | `7c1bd44efd` |
 
 Every path outside `tools/css-declaration-fuzz/` matches a clean merge of those
-seven heads. `state.json` records the branch and SHA of each run.
+four heads. `state.json` records the branch and SHA of each run.
 
 ## Inputs
 
