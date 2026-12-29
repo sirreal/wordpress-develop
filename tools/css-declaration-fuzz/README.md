@@ -209,8 +209,8 @@ must be positive), `--duration-seconds N` (default 120; 0 means no time limit),
 chunk), `--output-dir DIR` and `--stop-on-failure`. The run stops at whichever
 of `--max-seeds` and `--duration-seconds` comes first. The runner has no lane
 option: run one runner per lane with disjoint seed ranges, each with its own
-output directory. One lane runs about 300 seeds per second on an Apple Silicon
-Mac, so a 7200-second lane uses under 3,000,000 seeds:
+output directory. One lane runs about 250 seeds per second on an Apple Silicon
+Mac, so a 7200-second lane uses about 1,800,000 seeds:
 
 ```sh
 sh tools/css-declaration-fuzz/lexbor/build.sh

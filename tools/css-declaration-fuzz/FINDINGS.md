@@ -1,5 +1,37 @@
 # CSS declaration-list fuzzer findings
 
+## Generated names, values and edits
+
+Date: 2026-12-23
+
+Seeds in the sections below replay at the commit their run records. From
+`b17b5d7455` a seed generates a different case.
+
+To find weak inputs, 1,550 copies of the five CSS API classes each received one
+small fault, such as `<` in place of `<=` or a deleted assignment. The table
+counts the faults reported, with the CPU time per copy no higher after the
+change: 1,500 seeds before and 640 after, both from 1600000001.
+
+| class | faults | before | after |
+|---|---|---|---|
+| `WP_HTML_Style_Attribute_Processor` | 537 | 364 | 439 |
+| `WP_CSS_Token_Processor` | 755 | 634 | 681 |
+| `WP_CSS_Token_Serializer` | 83 | 65 | 76 |
+| `WP_CSS_Builder` | 127 | 67 | 117 |
+| `WP_CSS_Token` | 48 | 45 | 46 |
+| total | 1,550 | 1,175 | 1,359 |
+
+Seven faults reported before are not reported in 640 seeds. All seven are
+reported within 2,811.
+
+Many of the 191 faults left do not change behavior: they are in redundant checks,
+in initial values that are always overwritten, or in the branch for a non-ASCII
+delim, which the 2021 identifier rule makes unreachable. They were read, not
+proven equivalent.
+
+No WordPress defect appeared. The final generator ran 42,000 seeds from
+1604000001 and 20,000 from 1605000001 with no failures or crashes.
+
 ## Declarations compared with Lexbor
 
 Date: 2026-12-23
