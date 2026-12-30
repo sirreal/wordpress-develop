@@ -85,13 +85,17 @@ class WP_CSS_Builder {
 	 * Writes a URL as a CSS `url()` function holding a quoted string.
 	 *
 	 * Pass the URL as it should read back in CSS. This method escapes it
-	 * with string() but does not validate or sanitize it. Do that before
-	 * passing the URL.
+	 * with string() without validating or rewriting the URL. esc_url()
+	 * can encode `&` as an HTML character reference and sanitize_url() can
+	 * prepend `http://` to a relative URL such as `images/a.png`.
 	 *
 	 * Example:
 	 *
 	 * ```php interactive
-	 * echo WP_CSS_Builder::url( 'images/a.png?w=1&h=2' );
+	 * $url = 'images/a.png?w=1&h=2';
+	 * if ( $url === wp_kses_bad_protocol( $url, wp_allowed_protocols() ) ) {
+	 *     echo WP_CSS_Builder::url( $url );
+	 * }
 	 * // Outputs: url("images/a.png?w=1\26 h=2")
 	 * ```
 	 *
