@@ -104,10 +104,6 @@ class WP_CSS_Builder {
 	 * can encode `&` as an HTML character reference and sanitize_url() can
 	 * prepend `http://` to a relative URL such as `images/a.png`.
 	 *
-	 * The example rejects any URL that wp_kses_bad_protocol() changes.
-	 * This can reject valid URLs because the function lowercases the
-	 * scheme, for example from `HTTPS` to `https`.
-	 *
 	 * Example:
 	 *
 	 * ```php interactive
