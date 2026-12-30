@@ -187,7 +187,7 @@ class WP_CSS_Builder {
 	 * point, as browsers do. CSS Syntax allows fewer, so the others are escaped
 	 * and the output reads the same under both rules.
 	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
 	 *
 	 * @since 7.3.0
 	 * @access private
@@ -244,7 +244,7 @@ class WP_CSS_Builder {
 	/**
 	 * Reports whether a code point above U+007F is a non-ASCII ident code point.
 	 *
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
 	 *
 	 * @since 7.3.0
 	 * @ignore

@@ -429,7 +429,7 @@ final class WP_CSS_Token_Processor {
 	 *
 	 * @link https://www.w3.org/TR/css-syntax-3/#typedef-ident-token
 	 * @link https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#ident-start-code-point
-	 * @link https://drafts.csswg.org/css-syntax-3/#non-ascii-ident-code-point
+	 * @link https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point
 	 */
 	public const TOKEN_IDENT = 'ident-token';
 

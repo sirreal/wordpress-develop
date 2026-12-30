@@ -220,6 +220,8 @@ final class WP_CSS_Token_Serializer {
 	 * > and there’s a ✗ in the cell denoted by the intersection of the chosen row and column,
 	 * > the pair of tokens must be serialized with a comment between them.
 	 * >
+	 * > […]
+	 * >
 	 * > Single characters in the row and column headings represent a `<delim-token>` with that value,
 	 * > except for "(",
 	 * > which represents a `(-token`.
