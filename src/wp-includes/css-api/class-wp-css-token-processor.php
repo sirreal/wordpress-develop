@@ -48,10 +48,6 @@
  * by the maximal subpart rule of the Unicode Standard, section 3.9.6, U+FFFD
  * Substitution of Maximal Subparts.
  *
- * WordPress loads WP_HTML_Decoder before the CSS API. Even without
- * a call to WP_CSS_Token::get_value(), next_token() can use the decoder
- * for hexadecimal escapes in function names and dimension units.
- *
  * ## Usage
  *
  * Basic iteration:
