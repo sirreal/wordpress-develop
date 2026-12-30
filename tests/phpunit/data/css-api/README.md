@@ -14,7 +14,8 @@ identifies the author and license.
 
 The upstream corpus maps a case name to `{ css, tokens }`. Each upstream token has
 `type`, `raw`, `startIndex`, `endIndex` and `structured`. This file keeps the case names,
-`css`, `type` and `raw` unchanged except for the three cases described below.
+`css`, `type` and `raw` unchanged, except for the three cases described below, and
+transforms the rest:
 
 - `startIndex` and `endIndex` are byte offsets into the UTF-8 source. Upstream uses
   JavaScript string indexes (UTF-16 code units).
