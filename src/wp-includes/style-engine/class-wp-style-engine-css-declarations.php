@@ -188,7 +188,7 @@ class WP_Style_Engine_CSS_Declarations {
 	 * @return string The filtered declaration or an empty string.
 	 */
 	protected static function filter_declaration( $property, $value, $spacer = '', $options = array() ) {
-		$filtered_value = wp_strip_all_tags( $value, true );
+		$filtered_value = wp_strip_all_tags( $value );
 
 		// Curly braces are not allowed in a value, even inside a quoted string or URL.
 		if ( str_contains( $filtered_value, '{' ) || str_contains( $filtered_value, '}' ) ) {
@@ -203,9 +203,14 @@ class WP_Style_Engine_CSS_Declarations {
 				)
 			);
 
-			$filtered_declaration = safecss_filter_attr( "{$property}:{$spacer}{$filtered_value}" );
+			$css                  = "{$property}:{$spacer}{$filtered_value}";
+			$legacy_value         = preg_replace( '/[\r\n\t ]+/', ' ', $filtered_value );
+			$filtered_declaration = _safecss_filter_attr(
+				$css,
+				$legacy_value === $filtered_value ? $css : "{$property}:{$spacer}{$legacy_value}"
+			);
 
-			// safecss_filter_attr() may end each declaration with `;`. The caller adds its own.
+			// The caller appends its own semicolon.
 			if ( str_ends_with( $filtered_declaration, ';' ) ) {
 				$filtered_declaration = substr( $filtered_declaration, 0, -1 );
 			}
@@ -214,7 +219,7 @@ class WP_Style_Engine_CSS_Declarations {
 				return '';
 			}
 
-			// safecss_filter_attr() writes its own space after the colon. Apply the spacer.
+			// The declaration parser writes one space after the colon.
 			if ( str_starts_with( $filtered_declaration, "{$property}:" ) ) {
 				$filtered_declaration = "{$property}:{$spacer}" . ltrim( substr( $filtered_declaration, strlen( $property ) + 1 ) );
 			}

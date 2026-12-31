@@ -97,7 +97,7 @@ class Style_Engine_WpStyleEngineCSSDeclarations_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Test that values with HTML tags are escaped, and CSS properties are run through safecss_filter_attr().
+	 * Test that values with HTML tags are stripped and CSS properties are filtered.
 	 *
 	 * @ticket 56467
 	 *
@@ -396,5 +396,87 @@ class Style_Engine_WpStyleEngineCSSDeclarations_Test extends WP_UnitTestCase {
 			$css_declarations->get_declarations(),
 			'Non-string values should be rejected without causing errors.'
 		);
+	}
+
+	/**
+	 * Tests that only the first space after a hexadecimal escape ends the escape.
+	 *
+	 * @ticket 66199
+	 * @dataProvider data_font_names_after_an_escape
+	 * @covers ::filter_declaration
+	 *
+	 * @param string $name Decoded font name.
+	 */
+	public function test_font_names_after_an_escape( $name ) {
+		$value  = WP_CSS_Builder::string( $name );
+		$styles = wp_style_engine_get_styles( array( 'typography' => array( 'fontFamily' => $value ) ) );
+
+		$this->assertSame( $value, $styles['declarations']['font-family'] );
+		$this->assertSame( "font-family:{$value};", $styles['css'] );
+
+		$reader = new WP_HTML_Style_Attribute_Processor( $styles['css'] );
+		$this->assertTrue( $reader->next_declaration() );
+		$this->assertSame( $name, $reader->get_value_tokens()->current()->get_value() );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function data_font_names_after_an_escape() {
+		return array(
+			'escape only'            => array( 'Atlas,Sans' ),
+			'escape then space'      => array( 'Atlas, Sans' ),
+			'escape then two spaces' => array( 'Atlas,  Sans' ),
+		);
+	}
+
+	/**
+	 * Tests that the CSS parser preserves whitespace inside quoted names.
+	 *
+	 * @ticket 66199
+	 * @covers ::filter_declaration
+	 */
+	public function test_preserves_quoted_whitespace_in_font_names() {
+		$declarations = new WP_Style_Engine_CSS_Declarations(
+			array( 'font-family' => "\"Atlas\tSans\",   \"Other  Name\"" )
+		);
+
+		$this->assertSame( 'font-family:"Atlas\9 Sans", "Other  Name";', $declarations->get_declarations_string() );
+	}
+
+	/**
+	 * Tests that the parser is selected once per declaration when filtering is enabled.
+	 *
+	 * @ticket 66199
+	 * @covers ::filter_declaration
+	 */
+	public function test_parser_selection_per_declaration() {
+		$declarations = new WP_Style_Engine_CSS_Declarations(
+			array(
+				'margin'  => "1px \t\n  2px",
+				'padding' => '3px   4px',
+			)
+		);
+
+		$legacy = false;
+		$calls  = 0;
+		add_filter(
+			'wp_kses_force_legacy_css_parser',
+			static function () use ( &$legacy, &$calls ) {
+				++$calls;
+				return $legacy;
+			}
+		);
+
+		$this->assertSame( 'margin:1px 2px;padding:3px 4px;', $declarations->get_declarations_string() );
+		$this->assertSame( 2, $calls );
+
+		$legacy = true;
+		$this->assertSame( 'margin:1px 2px;padding:3px 4px;', $declarations->get_declarations_string() );
+		$this->assertSame( 4, $calls );
+
+		add_filter( 'safe_style_css', '__return_empty_array' );
+		$this->assertSame( 'margin:1px 2px;padding:3px 4px;', $declarations->get_declarations_string() );
+		$this->assertSame( 4, $calls );
 	}
 }
