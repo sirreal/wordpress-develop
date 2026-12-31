@@ -93,7 +93,7 @@ ones:
    `{`) and a comment, string or url token that the input ends inside. The
    processor exposes the declaration, the rules below check it like any
    other, and the output writes it closed: `width: calc(1px` gives
-   `width: calc(1px);` and `font-family: "abc` gives `font-family: "abc";`. A
+   `width: calc(1px)` and `font-family: "abc` gives `font-family: "abc"`. A
    `;` inside an open block is part of the value, so
    `width: calc(1px; color: red` is one declaration, as a browser reads it.
 
@@ -161,10 +161,11 @@ is valid for its property. Browser grammar is out of scope.
 ## Output
 
 The output is built from the accepted declarations, not cut from the input:
-it joins them with a space, each written as `serialize_declaration()` writes
-it. Each declaration is `property: value;`, with `!important` preserved as
-` !important` before the `;`. Property names are the decoded names, escaped
-as identifiers. Values are written from their tokens by
+it joins them with `;`, with no `;` at the end. Each declaration is
+`property:value`, or `property: value` when the input has whitespace directly
+before the value, with `!important` preserved as ` !important`. Property names
+are the decoded names, escaped as identifiers. Values are written from their
+tokens by
 `WP_CSS_Token_Serializer::serialize()`, which follows CSS Syntax Level 3 §9:
 
 - Comments are dropped. Each whitespace run, including one broken by comments,
@@ -191,23 +192,15 @@ Properties of the output:
 
 - It re-parses to the accepted declarations and nothing else.
 - Filtering it again changes nothing.
-- It ends with `;` when non-empty. Callers that tested for `;` to detect
-  multiple declarations, or that appended their own `;`, must accept both
-  forms while the legacy path exists. See "Callers".
+- It has no `;` at the end, as in the legacy function, so a caller can append
+  one, or can test for `;` to detect more than one declaration.
 
 ## Callers
 
-Core-owned callers adapted on this branch. Each accepts the legacy form (no
-trailing `;`) and the new form (trailing `;`):
+`WP_Style_Engine_CSS_Declarations::filter_declaration()` and
+`get_block_wrapper_attributes()` are unchanged: the filter's separators are the
+ones they expect. Two callers are adapted:
 
-- `WP_Style_Engine_CSS_Declarations::filter_declaration()` strips one trailing
-  `;` from the filtered declaration, restores the spacer after the colon when
-  prettifying, and then appends ` !important` when the result has no `;`.
-  `get_declarations_string()` appends `;` as before. The engine's output bytes
-  are unchanged except for the filter's value serialization (double-quoted
-  strings in `url()`).
-- `get_block_wrapper_attributes()` strips one trailing `;` from the merged
-  `style` value, as it strips `;` from its inputs.
 - `wp_get_layout_style()` filtered a bare value such as `800px`, which the
   legacy function passed through and this filter drops as an item with no
   colon. It now filters `max-width:` plus the value and keeps the value of the
@@ -215,13 +208,6 @@ trailing `;`) and the new form (trailing `;`):
 - `WP_Theme_JSON::is_safe_css_declaration()` keeps the legacy behavior: it
   adds a `wp_kses_force_legacy_css_parser` callback that returns `true` for
   its own call and removes it afterward.
-
-Files under `wp-includes/blocks/` are synced from the Gutenberg repository and
-are not changed here. `post-featured-image.php` appends `;` after each
-filtered declaration, which now gives `;;`: an empty declaration, which
-browsers ignore. The other block callers put the result in a `style`
-attribute, where a trailing `;` changes nothing. A Gutenberg change can drop
-the appended `;`.
 
 ## Hooks
 
@@ -289,13 +275,12 @@ Intended:
   which the parser accepts by default. The remaining uses are `data:` URLs
   and functions this policy excludes, such as `attr()`.
 
-Formatting only: one space after the colon and between declarations,
-double-quoted strings and unquoted url tokens with hex-escaped punctuation,
-comments dropped, trailing `;`.
+Formatting only: one space for each whitespace run, double-quoted strings and
+unquoted url tokens with hex-escaped punctuation, comments dropped.
 
 Unchanged: an empty `safe_style_css` array returns the input.
 
-On the 158 legacy test vectors: 20 identical, 119 formatting only, 2
+On the 158 legacy test vectors: 128 identical, 11 formatting only, 2
 narrowings (`expression()` inside a gradient; an unmatched `)`), 17 widenings,
 0 defects, idempotent on all 158.
 
@@ -333,8 +318,7 @@ Open during the prototype, now settled:
 - **Value access.** The token view of `WP_CSS_Token` objects. The
   prototype's `get_value_source()` is not kept.
 - **Serialization.** The filter checks and serializes the value in one pass
-  over the generator. It formats accepted declarations as
-  `serialize_declaration()` does.
+  over the generator, and writes the property names and separators itself.
   Token lists are not a public unit for writing CSS, and the filter's own
   value serializer, which turned every comment run into a space, is deleted:
   in Chrome `calc(1px/**/+/**/2px)` is invalid, and the space made it

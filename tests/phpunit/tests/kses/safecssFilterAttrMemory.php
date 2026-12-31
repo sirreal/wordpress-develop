@@ -56,7 +56,7 @@ class Tests_Kses_SafecssFilterAttrMemory extends WP_UnitTestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_peak_memory_when_filtering_two_large_quoted_values(): void {
-		$style = '--a: "' . str_repeat( 'a', 300000 ) . '"; --b: "' . str_repeat( 'b', 300000 ) . '";';
+		$style = '--a:"' . str_repeat( 'a', 300000 ) . '";--b:"' . str_repeat( 'b', 300000 ) . '"';
 		$peak  = $this->assert_filtered_style_and_get_peak_memory( $style, $style );
 
 		// Allow the output, two copies of one value and 128 KiB for other allocations.
@@ -74,7 +74,7 @@ class Tests_Kses_SafecssFilterAttrMemory extends WP_UnitTestCase {
 	public function test_peak_memory_when_rejecting_a_quoted_url_with_an_extra_argument(): void {
 		$url   = str_repeat( 'a', 300000 );
 		$style = 'color: red; background: url("' . $url . '"' . str_repeat( ' /**/', 10000 ) . ' "b"); width: 1px';
-		$peak  = $this->assert_filtered_style_and_get_peak_memory( $style, 'color: red; width: 1px;' );
+		$peak  = $this->assert_filtered_style_and_get_peak_memory( $style, 'color: red;width: 1px' );
 
 		$this->assertLessThan( strlen( $url ), $peak );
 	}
@@ -93,7 +93,7 @@ class Tests_Kses_SafecssFilterAttrMemory extends WP_UnitTestCase {
 			// 300 KB of `a:b; `: 60,000 short declarations of a property that is not allowed, so all are dropped.
 			'60,000 short declarations'            => array( '', 'a:b; ', 60000, '' ),
 			// 300 KB in one `color` declaration of 150,000 `a `: kept, without the trailing space.
-			'one declaration with a 300 KB value'  => array( 'color: ', 'a ', 150000, 'color: ' . rtrim( str_repeat( 'a ', 150000 ) ) . ';' ),
+			'one declaration with a 300 KB value'  => array( 'color: ', 'a ', 150000, 'color: ' . rtrim( str_repeat( 'a ', 150000 ) ) ),
 		);
 	}
 
