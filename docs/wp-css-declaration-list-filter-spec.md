@@ -110,7 +110,7 @@ replaced with the default list, on both paths.
    ignored, so a list with no string entry allows no property, as in the
    legacy function, which compared entries strictly.
 2. **Functions.** Every function in the value, at any nesting depth, is in the
-   function allowlist: the legacy function's list, the math functions `abs`,
+   function allowlist: the legacy function's list, `env`, the math functions `abs`,
    `sign`, `round`, `mod`, `rem`, `pow`, `sqrt`, `hypot`, `log`, `exp`, `sin`,
    `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, the six gradient functions,
    the color functions `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`,
@@ -129,6 +129,11 @@ replaced with the default list, on both paths.
    for shipping a pre-CR feature unprefixed, counted in engines rather than
    browsers. Spec maturity is not a test: `min()`, `max()` and `clamp()` are
    in a Working Draft and have shipped in every engine since 2020.
+
+   `env()` is the exception to the first test. It reads a value that the
+   browser defines, such as `safe-area-inset-top`, the space a notch takes at
+   the top of the screen. Page content cannot set these values. The fallback
+   after the comma is checked like any other part of the value.
 3. **URLs.** Every URL in the value, at any depth, whether a `url()` token or
    `url("...")` with a string argument, is non-empty after trimming and is
    returned unchanged by `wp_kses_bad_protocol()` with `wp_allowed_protocols()`.

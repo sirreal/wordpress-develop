@@ -4671,6 +4671,7 @@ function _safecss_filter_attr_check_value( $tokens, $allowed_protocols, $is_cust
 	static $allowed_functions = array(
 		// General purpose value functions.
 		'var',
+		'env',
 		'calc',
 		'min',
 		'max',
