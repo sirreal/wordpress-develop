@@ -187,7 +187,7 @@ final class WP_CSS_Token_Serializer {
 	 *
 	 * Tokens are written from their decoded values. Identifiers, function
 	 * names, at-keywords, hash names, dimension units, strings and url values
-	 * are escaped again, so `\66 oo` becomes `foo` and `"a&b"` becomes `"a\26 b"`.
+	 * are escaped again, so `\66 oo` becomes `foo` and `"a&b"` becomes `'a\26 b'`.
 	 *
 	 * > A `<delim-token>` containing U+005C REVERSE SOLIDUS (\)
 	 * > must be serialized as U+005C REVERSE SOLIDUS

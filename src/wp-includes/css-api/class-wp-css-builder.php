@@ -22,7 +22,7 @@
  * $tags->next_tag();
  * $tags->set_attribute( 'style', $style );
  * echo $tags->get_updated_html();
- * // Outputs: <p style="font-family: &quot;Exo 2&quot;, serif">Hello</p>
+ * // Outputs: <p style="font-family: &apos;Exo 2&apos;, serif">Hello</p>
  * ```
  *
  * The builder escapes more characters than CSSOM requires.
@@ -36,11 +36,11 @@
  */
 class WP_CSS_Builder {
 	/**
-	 * Writes a value as a quoted CSS string.
+	 * Writes a value as a CSS string in single quotes.
 	 *
 	 * The builder hex-escapes quotes, `\`, `< > & , ; { }`, U+0001 through
 	 * U+001F and U+007F.
-	 * The CSS text includes the opening and closing double quotes.
+	 * The CSS text includes the opening and closing single quotes.
 	 *
 	 * CSSOM specifies how to serialize a null character in a string.
 	 *
@@ -52,7 +52,7 @@ class WP_CSS_Builder {
 	 *
 	 * ```php interactive
 	 * echo 'content: ' . WP_CSS_Builder::string( 'Say "hi"' );
-	 * // Outputs: content: "Say \22 hi\22 "
+	 * // Outputs: content: 'Say \22 hi\22 '
 	 * ```
 	 *
 	 * @since 7.3.0
@@ -89,7 +89,7 @@ class WP_CSS_Builder {
 			$result .= $value[ $i ];
 		}
 
-		return "\"{$result}\"";
+		return "'{$result}'";
 	}
 
 	/**
@@ -111,7 +111,7 @@ class WP_CSS_Builder {
 	 * if ( $url === wp_kses_bad_protocol( $url, wp_allowed_protocols() ) ) {
 	 *     echo WP_CSS_Builder::url( $url );
 	 * }
-	 * // Outputs: url("images/a.png?w=1\26 h=2")
+	 * // Outputs: url('images/a.png?w=1\26 h=2')
 	 * ```
 	 *
 	 * @since 7.3.0
