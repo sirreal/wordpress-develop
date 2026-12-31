@@ -64,6 +64,80 @@ class WP_CSS_Builder {
 	 * @return string Quoted CSS string.
 	 */
 	public static function string( string $value ): string {
+		return "'" . self::escape_text( $value, '"\'\\<>&,;{}' ) . "'";
+	}
+
+	/**
+	 * Writes a URL as a CSS `url()` function holding a quoted string.
+	 *
+	 * CSS Values defines two forms of `url()`. The builder uses the string form.
+	 *
+	 * > `<url()> = url( <string> <url-modifier>* ) | <url-token>`
+	 *
+	 * Pass the URL as it should read back in CSS. This method escapes it
+	 * as string() does, except for `,` and `&`, which are common in URLs.
+	 * A `,` is written as it is. A `&` is written as it is unless HTML
+	 * would read a character reference there in an attribute.
+	 *
+	 * The URL is not validated or rewritten. esc_url() can encode `&` as
+	 * an HTML character reference and sanitize_url() can prepend `http://`
+	 * to a relative URL such as `images/a.png`.
+	 *
+	 * Example:
+	 *
+	 * ```php interactive
+	 * $url = 'images/a.png?w=1&h=2';
+	 * if ( $url === wp_kses_bad_protocol( $url, wp_allowed_protocols() ) ) {
+	 *     echo WP_CSS_Builder::url( $url );
+	 * }
+	 * // Outputs: url('images/a.png?w=1&h=2')
+	 * ```
+	 *
+	 * @since 7.3.0
+	 *
+	 * @link https://www.w3.org/TR/css-values-4/#urls
+	 *
+	 * @param string $url URL the function should read back as.
+	 * @return string CSS `url()` function.
+	 */
+	public static function url( string $url ): string {
+		return 'url(' . self::url_string( $url ) . ')';
+	}
+
+	/**
+	 * Writes a URL as the quoted string inside a CSS `url()` function.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @see WP_CSS_Builder::url()
+	 *
+	 * @param string $url URL the string should read back as.
+	 * @return string Quoted CSS string.
+	 */
+	public static function url_string( string $url ): string {
+		return "'" . self::escape_text( $url, '"\'\\<>;{}' ) . "'";
+	}
+
+	/**
+	 * Escapes the text of a CSS string or an unquoted url.
+	 *
+	 * Control characters and the listed characters are hex-escaped. When `&`
+	 * is not listed, it is escaped where HTML would read a character reference
+	 * in an attribute. The check reads the value, so `=`, letters and digits,
+	 * which decide whether a reference without a `;` is read, must then be
+	 * written as they are.
+	 *
+	 * @since 7.3.0
+	 * @access private
+	 * @ignore
+	 *
+	 * @param string $value   Decoded text.
+	 * @param string $escaped ASCII characters to escape besides control characters.
+	 * @return string Escaped text.
+	 */
+	public static function escape_text( string $value, string $escaped ): string {
 		$value  = wp_scrub_utf8( $value );
 		$result = '';
 		$length = strlen( $value );
@@ -80,7 +154,8 @@ class WP_CSS_Builder {
 			if (
 				$byte < 0x20 ||
 				0x7F === $byte ||
-				false !== strpos( '"\'\\<>&,;{}', $value[ $i ] )
+				false !== strpos( $escaped, $value[ $i ] ) ||
+				( '&' === $value[ $i ] && null !== WP_HTML_Decoder::read_character_reference( 'attribute', $value, $i ) )
 			) {
 				$result .= sprintf( '\\%x ', $byte );
 				continue;
@@ -89,40 +164,7 @@ class WP_CSS_Builder {
 			$result .= $value[ $i ];
 		}
 
-		return "'{$result}'";
-	}
-
-	/**
-	 * Writes a URL as a CSS `url()` function holding a quoted string.
-	 *
-	 * CSS Values defines two forms of `url()`. The builder uses the string form.
-	 *
-	 * > `<url()> = url( <string> <url-modifier>* ) | <url-token>`
-	 *
-	 * Pass the URL as it should read back in CSS. This method escapes it
-	 * with string() without validating or rewriting the URL. esc_url()
-	 * can encode `&` as an HTML character reference and sanitize_url() can
-	 * prepend `http://` to a relative URL such as `images/a.png`.
-	 *
-	 * Example:
-	 *
-	 * ```php interactive
-	 * $url = 'images/a.png?w=1&h=2';
-	 * if ( $url === wp_kses_bad_protocol( $url, wp_allowed_protocols() ) ) {
-	 *     echo WP_CSS_Builder::url( $url );
-	 * }
-	 * // Outputs: url('images/a.png?w=1\26 h=2')
-	 * ```
-	 *
-	 * @since 7.3.0
-	 *
-	 * @link https://www.w3.org/TR/css-values-4/#urls
-	 *
-	 * @param string $url URL the function should read back as.
-	 * @return string CSS `url()` function.
-	 */
-	public static function url( string $url ): string {
-		return 'url(' . self::string( $url ) . ')';
+		return $result;
 	}
 
 	/**

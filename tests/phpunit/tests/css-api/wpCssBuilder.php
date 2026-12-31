@@ -171,6 +171,37 @@ class Tests_CssApi_WpCssBuilder extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Tests that url() escapes a `&` only where HTML reads a character reference in an attribute.
+	 *
+	 * @dataProvider data_ampersands_in_urls
+	 *
+	 * @covers ::url
+	 */
+	public function test_url_ampersands( string $url, string $expected ): void {
+		$css = WP_CSS_Builder::url( $url );
+
+		$this->assertSame( $expected, $css );
+		$this->assertSame( $css, WP_HTML_Decoder::decode_attribute( $css ), 'HTML should not read a character reference.' );
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array[]
+	 */
+	public static function data_ampersands_in_urls(): array {
+		return array(
+			'query separator'                            => array( 'a?b=1&c=2,3', "url('a?b=1&c=2,3')" ),
+			'reference name in a longer name'            => array( 'a?b&copyright', "url('a?b&copyright')" ),
+			'reference name before ='                    => array( 'a?b&copy=1', "url('a?b&copy=1')" ),
+			'reference name at the end'                  => array( 'a?b&copy', "url('a?b\\26 copy')" ),
+			'reference name before an escaped character' => array( 'a?b&copy<', "url('a?b\\26 copy\\3c ')" ),
+			'numeric reference'                          => array( 'a?b&#38c', "url('a?b\\26 #38c')" ),
+			'two references'                             => array( '&amp&amp', "url('\\26 amp\\26 amp')" ),
+		);
+	}
+
+	/**
 	 * Tests that ident() returns an empty string for an empty value.
 	 *
 	 * @ticket 65738
