@@ -31,3 +31,29 @@ Adding the label starts a separate run without another code push. An existing re
 Unrelated labels skip only the label-triggered workflow's `full-matrix` job and do not replace or cancel PHPUnit checks.
 
 Look for `PHPUnit Tests (full matrix)` in GitHub Actions and the PHPUnit checks on the PR. Each run tests the PR's merge commit and retains its own logs and results, so check the revision before relying on an older run.
+
+## Run the opt-in fuzz tests
+
+Install Composer dependencies and run this command from the repository root.
+
+```sh
+vendor/bin/phpunit -c tests/phpunit/fuzz.xml
+```
+
+This configuration requires no WordPress installation or database. The default and multisite configurations only discover tests under `tests/phpunit/tests/`, outside the `fuzz/` directory. Use `--group fuzz-runner` to check seed generation and replay.
+
+By default each component runs 100 cases from a shared random starting seed. The suite prints the random start to standard error before any test runs. Set `WP_FUZZ_SEED` (0 to 999999999) and `WP_FUZZ_CASES` (1 to 1000) to choose a range. Use decimal integers without leading zeros. Seeds increase by one and wrap to zero. The count limit bounds memory because PHPUnit loads all data sets before filtering.
+
+```sh
+WP_FUZZ_SEED=999999999 WP_FUZZ_CASES=2 vendor/bin/phpunit -c tests/phpunit/fuzz.xml
+```
+
+Each generated PHPUnit data set names its seed. If a run stops, repeat the command with the same starting seed, count and filters and add `--debug`. The last started data set identifies the case. To replay it alone, set `WP_FUZZ_SEED` to that seed, set `WP_FUZZ_CASES=1` and filter by class. If the failure depends on earlier cases, repeat the original range in the same order.
+
+A mismatch prints the input as a PHP string, a one-case replay command with a class filter and the PHPUnit diff. If several cases fail, start with the shortest failing input. Replay at the same revision because changing the generator can change what a seed produces. Save a confirmed regression as a focused unit test using the input itself.
+
+### Add a component
+
+1. Add a file ending in `Test.php` under `tests/phpunit/fuzz/`. Extend `WP_Fuzz_TestCase` and give the class a component `@group`. Load any additional dependencies in `fuzz/bootstrap.php`.
+2. Implement `generate_case()` to return `array( $input, $expected )`. Build the expected result independently from the WordPress code being tested. Use `$this->pick( $choices )` with a nonempty list for each choice. The class name, seed and choice number determine the result. Bound both the depth and number of children in recursive generators.
+3. Implement `evaluate( string $input )` to return the actual result. The base class compares results with `assertSame()`. Check that a deliberately incorrect expectation fails, then replay it using the printed command.
